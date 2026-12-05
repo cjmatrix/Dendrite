@@ -39,6 +39,7 @@ It employs a novel **4+1 Cognitive Memory Architecture**, an advanced **Hybrid R
 ## 🏗️ System Architecture
 
 The infrastructure is built to scale horizontally using a modern stack and Clean Architecture principles.
+<img width="2617" height="1833" alt="System Architecture" src="https://github.com/user-attachments/assets/19b216ba-19ea-474a-b7fa-2813766dcd6c" />
 
 *For full details, see [System Architecture Diagram](./system_architecture.md).*
 
