@@ -1,6 +1,32 @@
 import mongoose from 'mongoose';
 import { IRecallRepository, IRecallCard, IRecallDeckStats, IDeckCardStats } from '../../../domain/recall/repositories/IRecallRepository';
 import Recall from '../models/MongoRecallModel';
+import { AppError } from '../../../utils/AppError';
+
+function encodeRecallCursor(nextReview: Date | string, id: string): string {
+  return Buffer.from(
+    JSON.stringify({ nextReview: new Date(nextReview).toISOString(), id }),
+  ).toString('base64url');
+}
+
+function decodeRecallCursor(cursor: string): { nextReview: Date; id: mongoose.Types.ObjectId } {
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
+      nextReview?: string;
+      id?: string;
+    };
+    if (!parsed.nextReview || !parsed.id || !mongoose.Types.ObjectId.isValid(parsed.id)) {
+      throw new Error('Invalid cursor fields');
+    }
+    const nextReview = new Date(parsed.nextReview);
+    if (Number.isNaN(nextReview.getTime())) {
+      throw new Error('Invalid cursor date');
+    }
+    return { nextReview, id: new mongoose.Types.ObjectId(parsed.id) };
+  } catch {
+    throw new AppError('Invalid pagination cursor', 400);
+  }
+}
 
 export class MongoRecallRepository implements IRecallRepository {
   async create(recallData: Partial<IRecallCard>): Promise<IRecallCard> {
@@ -18,6 +44,51 @@ export class MongoRecallRepository implements IRecallRepository {
       userId,
       nextReview: { $lte: date },
     }).sort({ nextReview: -1 }) as unknown as IRecallCard[];
+  }
+
+  async findDueCardsPaginated(
+    userId: string,
+    date: Date,
+    options: { deckId?: string | null; cursor?: string | null; limit: number },
+  ): Promise<{ cards: IRecallCard[]; nextCursor: string | null }> {
+    const { deckId, cursor, limit } = options;
+    const filter: Record<string, unknown> = { userId };
+
+    if (deckId !== undefined) {
+      filter.deckId = deckId;
+    }
+
+    if (cursor) {
+      const decoded = decodeRecallCursor(cursor);
+      filter.$and = [
+        { nextReview: { $lte: date } },
+        {
+          $or: [
+            { nextReview: { $lt: decoded.nextReview } },
+            { nextReview: decoded.nextReview, _id: { $lt: decoded.id } },
+          ],
+        },
+      ];
+    } else {
+      filter.nextReview = { $lte: date };
+    }
+
+    const docs = await Recall.find(filter)
+      .sort({ nextReview: -1, _id: -1 })
+      .limit(limit + 1)
+      .lean();
+
+    const hasMore = docs.length > limit;
+    const pageDocs = hasMore ? docs.slice(0, limit) : docs;
+    const cards = pageDocs as unknown as IRecallCard[];
+
+    let nextCursor: string | null = null;
+    if (hasMore && cards.length > 0) {
+      const last = cards[cards.length - 1];
+      nextCursor = encodeRecallCursor(last.nextReview, String(last._id));
+    }
+
+    return { cards, nextCursor };
   }
 
   async findAllByUserId(userId: string): Promise<IRecallCard[]> {

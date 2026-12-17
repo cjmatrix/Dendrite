@@ -8,11 +8,16 @@ export class GetDueCards implements IGetDueCardsUseCase {
     @inject("IRecallRepository") private recallRepository: IRecallRepository
   ) {}
 
-  async execute(userId: string, deckId?: string | null) {
+  async execute(
+    userId: string,
+    options: { deckId?: string | null; cursor?: string | null; limit?: number } = {},
+  ) {
     const now = new Date();
-    if (deckId !== undefined) {
-      return await this.recallRepository.findDueCardsByUserIdAndDeck(userId, now, deckId);
-    }
-    return await this.recallRepository.findDueCardsByUserId(userId, now);
+    const limit = options.limit ?? 15;
+    return await this.recallRepository.findDueCardsPaginated(userId, now, {
+      deckId: options.deckId,
+      cursor: options.cursor ?? null,
+      limit,
+    });
   }
 }

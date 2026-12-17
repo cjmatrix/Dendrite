@@ -21,6 +21,11 @@ export interface IRecallRepository {
   create(recallData: Partial<IRecallCard>): Promise<IRecallCard>;
   findByIdAndUserId(cardId: string, userId: string): Promise<IRecallCard | null>;
   findDueCardsByUserId(userId: string, date: Date): Promise<IRecallCard[]>;
+  findDueCardsPaginated(
+    userId: string,
+    date: Date,
+    options: { deckId?: string | null; cursor?: string | null; limit: number },
+  ): Promise<{ cards: IRecallCard[]; nextCursor: string | null }>;
   findAllByUserId(userId: string): Promise<IRecallCard[]>;
   countDueCardsByUserId(userId: string, date: Date): Promise<number>;
   save(card: IRecallCard): Promise<IRecallCard>;

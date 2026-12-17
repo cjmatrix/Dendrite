@@ -1,7 +1,33 @@
+import mongoose from "mongoose";
 import { Chat } from "../models/MongoChatModel";
 import { IChat } from "../../../domain/chat/entities/Chat";
 import { IChatRepository } from "../../../domain/chat/repositories/IChatRepository";
 import { MongooseBaseRepository } from "../../shared/BaseRepository";
+import { AppError } from "../../../utils/AppError";
+
+function encodeChatCursor(createdAt: Date | string | undefined, id: string): string {
+  const date = createdAt ? new Date(createdAt) : new mongoose.Types.ObjectId(id).getTimestamp();
+  return Buffer.from(JSON.stringify({ createdAt: date.toISOString(), id })).toString("base64url");
+}
+
+function decodeChatCursor(cursor: string): { createdAt: Date; id: mongoose.Types.ObjectId } {
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
+      createdAt?: string;
+      id?: string;
+    };
+    if (!parsed.createdAt || !parsed.id || !mongoose.Types.ObjectId.isValid(parsed.id)) {
+      throw new Error("Invalid cursor fields");
+    }
+    const date = new Date(parsed.createdAt);
+    if (Number.isNaN(date.getTime())) {
+      throw new Error("Invalid cursor date");
+    }
+    return { createdAt: date, id: new mongoose.Types.ObjectId(parsed.id) };
+  } catch {
+    throw new AppError("Invalid pagination cursor", 400);
+  }
+}
 
 export class MongoChatRepository
   extends MongooseBaseRepository<IChat>
@@ -34,6 +60,73 @@ export class MongoChatRepository
 
   async findAllByUserId(userId: string): Promise<IChat[]> {
     return this.findByUserId(userId);
+  }
+
+  async findByFolderPaginated(
+    userId: string,
+    folderId: string | null,
+    options: { cursor?: string | null; limit: number; sort: "asc" | "desc" },
+  ): Promise<{ chats: IChat[]; nextCursor: string | null }> {
+    const { cursor, limit, sort } = options;
+    const filter: Record<string, unknown> = { userId, folderId };
+
+    if (cursor) {
+      const decoded = decodeChatCursor(cursor);
+      const op = sort === "desc" ? "$lt" : "$gt";
+      filter.$or = [
+        { createdAt: { [op]: decoded.createdAt } },
+        { createdAt: decoded.createdAt, _id: { [op]: decoded.id } },
+      ];
+    }
+
+    const sortDir = sort === "desc" ? -1 : 1;
+    const docs = await this.model
+      .find(filter)
+      .select("_id userId folderId title type createdAt updatedAt")
+      .sort({ createdAt: sortDir, _id: sortDir })
+      .limit(limit + 1)
+      .lean();
+
+    const hasMore = docs.length > limit;
+    const pageDocs = hasMore ? docs.slice(0, limit) : docs;
+    const chats = pageDocs.map((doc) => this.mapToDomain(doc));
+
+    let nextCursor: string | null = null;
+    if (hasMore && chats.length > 0) {
+      const last = chats[chats.length - 1];
+      nextCursor = encodeChatCursor(last.createdAt, last._id);
+    }
+
+    return { chats, nextCursor };
+  }
+
+  async searchByUserId(
+    userId: string,
+    options: {
+      regex: RegExp;
+      allowedFolderIds?: string[] | null;
+      type?: "normal" | "agent";
+      limit: number;
+    },
+  ): Promise<IChat[]> {
+    const filter: Record<string, unknown> = {
+      userId,
+      title: { $regex: options.regex },
+    };
+    if (options.allowedFolderIds) {
+      filter.folderId = { $in: options.allowedFolderIds };
+    }
+    if (options.type) {
+      filter.type = options.type;
+    }
+
+    const docs = await this.model
+      .find(filter)
+      .select("_id userId folderId title type createdAt")
+      .sort({ createdAt: -1 })
+      .limit(options.limit)
+      .lean();
+    return docs.map((doc) => this.mapToDomain(doc));
   }
 
   async findByUserIdAndTitleAndFolderId(

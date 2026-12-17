@@ -60,7 +60,7 @@ export default function P5Sandbox({ p5CodeString, compact = false }: P5SandboxPr
           </div>
         )}
         
-        {/* We mount the iframe immediately in the background so sandbox_p5.html completes downloading silently */}
+       
         <iframe
           ref={iframeRef}
           src="/sandbox_p5.html"

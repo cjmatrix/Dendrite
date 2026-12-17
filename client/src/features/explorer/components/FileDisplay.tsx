@@ -8,6 +8,7 @@ import { setActiveSidebarRootId, toggleExplorerModal } from '../store/explorerSl
 
 import { useFileItemMutations } from '../hooks/useFileItemMutations';
 import { useFileDisplayTree } from '../hooks/useFileDisplayTree';
+import { useFolderChildren } from '../hooks/useFileExplorer';
 import { MoveItemModal } from './MoveItemModal';
 import { ActionModal } from '../../../components/common/ActionModal';
 
@@ -18,7 +19,8 @@ export default function FileDisplay({
   onFolderChange,
   showFoldersOnly = false,
   excludeFolderId,
-  customTree
+  customTree,
+  forceWorkspace = false,
 }: {
   isModal?: boolean,
   onSelect?: (node: FileNode) => void,
@@ -26,7 +28,8 @@ export default function FileDisplay({
   onFolderChange?: (folderId: string) => void,
   showFoldersOnly?: boolean,
   excludeFolderId?: string,
-  customTree?: FileNode
+  customTree?: FileNode,
+  forceWorkspace?: boolean,
 }) {
   const { folderId: routeFolderId } = useParams();
   const [localFolderId, setLocalFolderId] = useState<string | null>(currentFolderId || 'root');
@@ -42,9 +45,51 @@ export default function FileDisplay({
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const reduxTree = useAppSelector(state => state.explorer.tree);
+  const isShareMode = useAppSelector(state => state.explorer.isShareMode);
+  const systemChatsFolderId = useAppSelector(state => state.explorer.systemChatsFolderId);
+  const useLegacyTree = !!customTree || (isShareMode && !forceWorkspace);
   const tree = customTree || reduxTree;
 
-  const { currentFolder, path } = useFileDisplayTree(tree, activeFolderId);
+  const { currentFolder: legacyFolder, path: legacyPath } = useFileDisplayTree(tree, activeFolderId);
+
+  const normalizedFolderId = !activeFolderId || activeFolderId === "root" ? null : activeFolderId;
+  const isSystemChats = !!normalizedFolderId && normalizedFolderId === systemChatsFolderId;
+
+  const {
+    data: childrenData,
+    isLoading: isChildrenLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useFolderChildren(normalizedFolderId, {
+    enabled: !useLegacyTree,
+    limit: isSystemChats ? 30 : 100,
+    sort: isSystemChats ? "desc" : "asc",
+  });
+
+  const lazyChildren = childrenData?.pages.flatMap((page) => page.items) ?? [];
+
+  const parentFolder = childrenData?.pages[0]?.parentFolder;
+  const lazyPath: { id: string; name: string }[] = normalizedFolderId
+    ? [
+        { id: "root", name: "Root" },
+        ...(parentFolder?.breadcrumbs && parentFolder.breadcrumbs.length > 0
+          ? parentFolder.breadcrumbs
+          : [{ id: normalizedFolderId, name: parentFolder?.name ?? "Folder" }]),
+      ]
+    : [{ id: "root", name: "Root" }];
+
+  const currentFolder = useLegacyTree
+    ? legacyFolder
+    : {
+        id: normalizedFolderId ?? "root",
+        name: lazyPath[lazyPath.length - 1]?.name ?? "Root",
+        type: "folder" as const,
+        isExpanded: true,
+        children: lazyChildren,
+      };
+
+  const path = useLegacyTree ? legacyPath : lazyPath;
   const { createFolder, updateFolder, deleteFolder, createChat, updateChat, deleteChat } = useFileItemMutations();
 
 
@@ -252,7 +297,11 @@ export default function FileDisplay({
           </div>
         )}
 
-        {currentFolder.children && currentFolder.children.length > 0 ? (
+        {!useLegacyTree && isChildrenLoading ? (
+          <div className="col-span-full flex items-center justify-center py-20 text-sm text-zinc-500">
+            Loading folder contents...
+          </div>
+        ) : currentFolder.children && currentFolder.children.length > 0 ? (
           currentFolder.children
             .filter(child => {
               if (showFoldersOnly && child.type !== 'folder') return false;
@@ -357,6 +406,28 @@ export default function FileDisplay({
             </div>
             <p className="text-sm">This folder is empty</p>
             <p className="text-xs mt-2 italic text-zinc-600">Right-click anywhere to create files</p>
+          </div>
+        )}
+
+        {!useLegacyTree && hasNextPage && (
+          <div className="col-span-full flex justify-center pt-2">
+            <button
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className={`px-4 py-1.5 rounded-xl bg-zinc-900/70 hover:bg-zinc-800 border border-white/10 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                isSystemChats
+                  ? "text-cyan-400 hover:text-cyan-300"
+                  : "text-zinc-300 hover:text-cyan-300"
+              }`}
+            >
+              {isFetchingNextPage
+                ? isSystemChats
+                  ? "Loading older chats..."
+                  : "Loading more..."
+                : isSystemChats
+                  ? "Load more chats"
+                  : "Show more..."}
+            </button>
           </div>
         )}
       </div>

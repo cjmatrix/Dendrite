@@ -26,6 +26,7 @@ import { useAppDispatch, useAppSelector } from "../../../store/store";
 import { setIsExpandedTracker } from "../store/explorerSlice";
 
 import { useFileItemMutations } from "../hooks/useFileItemMutations";
+import { useFolderChildren } from "../hooks/useFileExplorer";
 import { FolderBehaviorModal } from "./FolderBehaviorModal";
 import { MoveItemModal } from "./MoveItemModal";
 import { ShareLinkModal } from "./ShareLinkModal";
@@ -42,6 +43,9 @@ export const FileItem: React.FC<FileItemProps> = React.memo(({ node }) => {
     return v !== undefined ? v : !!node.isExpanded;
   });
   const isShareMode = useAppSelector((state) => state.explorer.isShareMode);
+  const systemChatsFolderId = useAppSelector(
+    (state) => state.explorer.systemChatsFolderId,
+  );
   const [isCreating, setIsCreating] = useState<
     "chat" | "folder" | "agent" | null
   >(null);
@@ -68,6 +72,23 @@ export const FileItem: React.FC<FileItemProps> = React.memo(({ node }) => {
     updateChat,
     deleteChat,
   } = useFileItemMutations();
+
+  const isSystemChats = node.id === systemChatsFolderId;
+  const {
+    data: childrenData,
+    isLoading: isChildrenLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useFolderChildren(node.id, {
+    enabled: !isShareMode && isFolder && isOpen,
+    limit: isSystemChats ? 30 : 100,
+    sort: isSystemChats ? "desc" : "asc",
+  });
+
+  const childItems = isShareMode
+    ? node.children ?? []
+    : childrenData?.pages.flatMap((page) => page.items) ?? [];
 
   const handleCreate = () => {
     if (newItemName.trim()) {
@@ -395,9 +416,41 @@ export const FileItem: React.FC<FileItemProps> = React.memo(({ node }) => {
 
       {isFolder && isOpen && (
         <div className="ml-[18px] pl-1.5 border-l border-zinc-800/80 hover:border-zinc-700/80 transition-colors mt-0.5 mb-1.5 space-y-[2px]">
-          {node.children?.map((child) => (
-            <FileItem key={child.id} node={child} />
-          ))}
+          {!isShareMode && isChildrenLoading ? (
+            <div className="px-2 py-1 space-y-1.5">
+              <div className="h-5 rounded bg-zinc-900/60 animate-pulse" />
+              <div className="h-5 rounded bg-zinc-900/40 animate-pulse" />
+            </div>
+          ) : (
+            <>
+              {childItems.map((child) => (
+                <FileItem key={child.id} node={child} />
+              ))}
+
+              {!isShareMode && hasNextPage && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fetchNextPage();
+                  }}
+                  disabled={isFetchingNextPage}
+                  className={`w-full text-left px-2 py-1 text-[11px] font-semibold hover:bg-zinc-900/60 rounded-md transition-colors cursor-pointer disabled:opacity-50 ${
+                    isSystemChats
+                      ? "text-cyan-400/80 hover:text-cyan-300"
+                      : "text-zinc-400 hover:text-cyan-300"
+                  }`}
+                >
+                  {isFetchingNextPage
+                    ? isSystemChats
+                      ? "Loading older chats..."
+                      : "Loading more..."
+                    : isSystemChats
+                      ? "Load more chats"
+                      : "Show more..."}
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
 

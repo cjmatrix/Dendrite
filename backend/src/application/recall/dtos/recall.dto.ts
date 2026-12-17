@@ -29,3 +29,26 @@ export const UpdateQuestionInputSchema = z.object({
 });
 
 export type UpdateQuestionInputDTO = z.infer<typeof UpdateQuestionInputSchema>;
+
+export const GetDueCardsQuerySchema = z.object({
+  deckId: z
+    .string()
+    .optional()
+    .transform((val) => {
+      if (val === undefined) return undefined;
+      if (val === "" || val === "null") return null;
+      return val;
+    })
+    .refine(
+      (val) =>
+        val === undefined || val === null || /^[0-9a-fA-F]{24}$/.test(val),
+      { message: "Invalid deck ID format" },
+    ),
+  cursor: z
+    .string()
+    .optional()
+    .transform((val) => (!val || val === "null" ? null : val)),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(15),
+});
+
+export type GetDueCardsQueryDTO = z.infer<typeof GetDueCardsQuerySchema>;

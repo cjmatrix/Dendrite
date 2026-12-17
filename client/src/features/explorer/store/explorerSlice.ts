@@ -11,6 +11,39 @@ interface ExplorerState {
   isExpandedTracker: Record<string,boolean>;
 }
 
+const EXPANDED_FOLDERS_STORAGE_KEY = "dendrites_expanded_folder";
+const MAX_PERSISTED_EXPANDED_FOLDERS = 5;
+
+function capExpandedTracker(
+  tracker: Record<string, boolean>,
+): Record<string, boolean> {
+  const openEntries = Object.entries(tracker)
+    .filter(([, isOpen]) => isOpen === true)
+    .slice(-MAX_PERSISTED_EXPANDED_FOLDERS);
+  return Object.fromEntries(openEntries);
+}
+
+function loadExpandedTracker(): Record<string, boolean> {
+  try {
+    const raw = JSON.parse(
+      localStorage.getItem(EXPANDED_FOLDERS_STORAGE_KEY) || "{}",
+    ) as Record<string, boolean>;
+    if (!raw || typeof raw !== "object") return {};
+    const capped = capExpandedTracker(raw);
+    if (Object.keys(capped).length !== Object.keys(raw).length) {
+      localStorage.setItem(EXPANDED_FOLDERS_STORAGE_KEY, JSON.stringify(capped));
+    }
+    return capped;
+  } catch {
+    return {};
+  }
+}
+
+function persistExpandedTracker(tracker: Record<string, boolean>): void {
+  const capped = capExpandedTracker(tracker);
+  localStorage.setItem(EXPANDED_FOLDERS_STORAGE_KEY, JSON.stringify(capped));
+}
+
 const initialState: ExplorerState = {
   tree: {
     id: "root",
@@ -24,8 +57,7 @@ const initialState: ExplorerState = {
   isExplorerModalOpen: false,
   isRecallOverlayOpen: false,
   isShareMode: false,
-  isExpandedTracker:
-    JSON.parse(localStorage.getItem("dendrites_expanded_folder") || "{}"),
+  isExpandedTracker: loadExpandedTracker(),
 };
 
 const explorerSlice = createSlice({
@@ -70,31 +102,23 @@ const explorerSlice = createSlice({
       state.isShareMode = action.payload;
     },
     setIsExpandedTracker: (state, action: PayloadAction<string>) => {
-      state.isExpandedTracker[action.payload] =
-        !state.isExpandedTracker[action.payload];
+      const folderId = action.payload;
+      if (state.isExpandedTracker[folderId]) {
+        delete state.isExpandedTracker[folderId];
+      } else {
+       
+        delete state.isExpandedTracker[folderId];
+        state.isExpandedTracker[folderId] = true;
+      }
 
-      localStorage.setItem(
-        "dendrites_expanded_folder",
-        JSON.stringify(state.isExpandedTracker),
-      );
+      persistExpandedTracker(state.isExpandedTracker);
     },
     expandFolderTemporarily: (state, action: PayloadAction<string>) => {
       state.isExpandedTracker[action.payload] = true;
     },
     collapseAllFolders: (state) => {
-      const newTracker: Record<string, boolean> = {};
-      const traverse = (node: FileNode) => {
-        if (node.type === "folder") {
-          newTracker[node.id] = false;
-          node.children?.forEach(traverse);
-        }
-      };
-      traverse(state.tree);
-      state.isExpandedTracker = newTracker;
-      localStorage.setItem(
-        "dendrites_expanded_folder",
-        JSON.stringify(newTracker),
-      );
+      state.isExpandedTracker = {};
+      localStorage.setItem(EXPANDED_FOLDERS_STORAGE_KEY, JSON.stringify({}));
     },
   },
 });

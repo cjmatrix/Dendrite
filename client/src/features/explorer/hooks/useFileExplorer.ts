@@ -1,65 +1,126 @@
-import { useQuery } from "@tanstack/react-query";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { getFolders, getChats, getDueCount, createFolder as apiCreateFolder, createChat as apiCreateChat } from "../api/explorerApi";
 import { useEffect } from "react";
-import { useAppDispatch } from "../../../store/store";
-import { setTree, setSystemChatsFolderId } from "../store/explorerSlice";
+import { useParams } from "react-router-dom";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
+import {
+  getExplorerChildren,
+  getDueCount,
+  createFolder as apiCreateFolder,
+  createChat as apiCreateChat,
+  explorerKeys,
+  type ExplorerChildrenResponse,
+} from "../api/explorerApi";
+import { useAppDispatch, useAppSelector } from "../../../store/store";
+import { setSystemChatsFolderId, setTree } from "../store/explorerSlice";
 import type { FileNode } from "../types/types";
 import type { Folder } from "../types/Folder";
 import type { Chat } from "../../chat/types/Chat";
+import { insertNodeInChildrenCache } from "./explorerCacheUtils";
 
+export function useFolderChildren(
+  parentId: string | null,
+  options?: {
+    enabled?: boolean;
+    limit?: number;
+    sort?: "asc" | "desc";
+  },
+) {
+  const { enabled = true, limit = 100, sort = "asc" } = options ?? {};
 
-import { useParams } from "react-router-dom";
+  return useInfiniteQuery({
+    queryKey: explorerKeys.children(parentId),
+    initialPageParam: null as string | null,
+    enabled,
+    staleTime: 60_000,
+    queryFn: ({ pageParam }) =>
+      getExplorerChildren({
+        parentId,
+        cursor: pageParam,
+        limit,
+        sort,
+      }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
+}
 
-export function useFileTree() {
+function findNode(node: FileNode, targetId: string): FileNode | null {
+  if (node.id === targetId) return node;
+  for (const child of node.children || []) {
+    const found = findNode(child, targetId);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function useFileExplorer() {
   const dispatch = useAppDispatch();
   const { token } = useParams<{ token?: string }>();
-
-  const { data: folders } = useQuery({
-    queryKey: ["folders"],
-    queryFn: () => getFolders(),
-    enabled: !token,
-  });
-
-  const { data: chats } = useQuery({
-    queryKey: ["chats"],
-    queryFn: () => getChats(),
-    enabled: !token,
-  });
-
-  const { data: recallCount, refetch: refetchRecallCount } = useQuery({
-    queryKey: ["recallCount"],
-    queryFn: () => getDueCount(),
-    enabled: !token,
-  });
-
-
-
-  useEffect(() => {
-    const handleRecallNotification = () => {
-      refetchRecallCount();
-    };
-
-    window.addEventListener("recall:notification-pushed", handleRecallNotification);
-    return () => window.removeEventListener("recall:notification-pushed", handleRecallNotification);
-  }, [refetchRecallCount]);
+  const { activeSidebarRootId, systemChatsFolderId, tree } = useAppSelector(
+    (state) => state.explorer,
+  );
 
   
-  useEffect(() => {
-    if (!folders) return;
+  const rootQuery = useFolderChildren(null, {
+    enabled: !token,
+    limit: 100,
+    sort: "asc",
+  });
 
-    const chatsSysFolder = folders.find(
-      (f: Folder) => f.isSystemFolder && f.name === "Chats"
+  const isSystemChatsRoot =
+    !!activeSidebarRootId && activeSidebarRootId === systemChatsFolderId;
+
+  const focusedQuery = useFolderChildren(activeSidebarRootId, {
+    enabled: !token && !!activeSidebarRootId,
+    limit: isSystemChatsRoot ? 30 : 100,
+    sort: isSystemChatsRoot ? "desc" : "asc",
+  });
+
+  const rootItems = rootQuery.data?.pages.flatMap((page) => page.items) ?? [];
+
+  useEffect(() => {
+    if (token) return;
+    const chatsSysFolder = rootItems.find(
+      (node) =>
+        node.type === "folder" && node.isSystemFolder && node.name === "Chats",
+    );
+    if (chatsSysFolder) {
+      dispatch(setSystemChatsFolderId(chatsSysFolder.id));
+    }
+  }, [rootItems, token, dispatch]);
+
+  // Share-mode cache bridge (populated by ChatPage via resolveSharedLink; no network requests)
+  const { data: sharedFolders } = useQuery<Folder[]>({
+    queryKey: ["folders"],
+    queryFn: () => Promise.resolve([]),
+    enabled: false,
+  });
+
+  const { data: sharedChats } = useQuery<Chat[]>({
+    queryKey: ["chats"],
+    queryFn: () => Promise.resolve([]),
+    enabled: false,
+  });
+
+  useEffect(() => {
+    if (!token || !sharedFolders) return;
+
+    const chatsSysFolder = sharedFolders.find(
+      (f) => f.isSystemFolder && f.name === "Chats",
     );
     if (chatsSysFolder) {
       dispatch(setSystemChatsFolderId(chatsSysFolder.id));
     }
 
-    const folderNodes: FileNode[] = JSON.parse(JSON.stringify(folders));
+    const folderNodes: FileNode[] = JSON.parse(JSON.stringify(sharedFolders));
 
-    if (chats) {
+    if (sharedChats) {
       const rootChats: FileNode[] = [];
-      for (const chat of chats) {
+      for (const chat of sharedChats) {
         const chatNode: FileNode = {
           id: chat._id,
           name: chat.title,
@@ -76,7 +137,9 @@ export function useFileTree() {
                 node.children = [...(node.children || []), chatNode];
                 return true;
               }
-              if (node.type === "folder" && node.children && addToFolder(node.children)) return true;
+              if (node.type === "folder" && node.children && addToFolder(node.children)) {
+                return true;
+              }
             }
             return false;
           };
@@ -97,58 +160,151 @@ export function useFileTree() {
         children: folderNodes,
       }),
     );
-  }, [folders, chats, dispatch]);
+  }, [token, sharedFolders, sharedChats, dispatch]);
 
-  return { recallCount: recallCount ?? 0 };
+  const { data: recallCount, refetch: refetchRecallCount } = useQuery({
+    queryKey: ["recallCount"],
+    queryFn: () => getDueCount(),
+    enabled: !token,
+  });
+
+  useEffect(() => {
+    const handleRecallNotification = () => {
+      refetchRecallCount();
+    };
+
+    window.addEventListener("recall:notification-pushed", handleRecallNotification);
+    return () =>
+      window.removeEventListener(
+        "recall:notification-pushed",
+        handleRecallNotification,
+      );
+  }, [refetchRecallCount]);
+
+  if (token) {
+    const shareRoot = activeSidebarRootId
+      ? findNode(tree, activeSidebarRootId) || tree
+      : tree;
+    return {
+      items: shareRoot.children ?? [],
+      activeRootName: activeSidebarRootId ? shareRoot.name : "SHARED PREVIEW",
+      isSystemChatsRoot: false,
+      isLoading: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: () => Promise.resolve(),
+      recallCount: recallCount ?? 0,
+    };
+  }
+
+  const activeQuery = activeSidebarRootId ? focusedQuery : rootQuery;
+  const items = activeQuery.data?.pages.flatMap((page) => page.items) ?? [];
+
+  return {
+    items,
+    activeRootName:
+      focusedQuery.data?.pages[0]?.parentFolder?.name ?? "WORKSPACE",
+    isSystemChatsRoot,
+    isLoading: activeQuery.isLoading,
+    hasNextPage: activeQuery.hasNextPage,
+    isFetchingNextPage: activeQuery.isFetchingNextPage,
+    fetchNextPage: activeQuery.fetchNextPage,
+    recallCount: recallCount ?? 0,
+  };
 }
 
-
-//  Mutations for creating folders and chats at the root / sidebar level.
- 
 export function useExplorerMutations() {
   const queryClient = useQueryClient();
+  const systemChatsFolderId = useAppSelector(
+    (state) => state.explorer.systemChatsFolderId,
+  );
 
   const { mutate: createFolder } = useMutation({
     mutationFn: ({ name, parentId }: { name: string; parentId: string | null }) =>
       apiCreateFolder(name, parentId),
     onMutate: async ({ name, parentId }) => {
-      await queryClient.cancelQueries({ queryKey: ["folders"] });
-      const previous = queryClient.getQueryData(["folders"]);
-      queryClient.setQueryData(["folders"], (old: Folder[] | undefined) => {
-        if (!old) return old;
-        const temp: Folder = { id: `temp-${Date.now()}`, name, type: "folder", parentId, children: [], isExpanded: false };
-        const addChild = (nodes: Folder[]): Folder[] =>
-          nodes.map((n) =>
-            n.id === parentId
-              ? { ...n, children: [...(n.children || []), temp] }
-              : { ...n, children: n.children ? addChild(n.children) : [] },
-          );
-        return parentId ? addChild(old) : [...old, temp];
-      });
-      return { previous };
+      const targetKey = explorerKeys.children(parentId ?? null);
+      await queryClient.cancelQueries({ queryKey: targetKey });
+      const previous =
+        queryClient.getQueryData<InfiniteData<ExplorerChildrenResponse>>(targetKey);
+
+      const temp: FileNode = {
+        id: `temp-${Date.now()}`,
+        name,
+        type: "folder",
+        parentId: parentId ?? null,
+        children: [],
+        isExpanded: false,
+      };
+
+      queryClient.setQueryData<InfiniteData<ExplorerChildrenResponse>>(
+        targetKey,
+        (old) => insertNodeInChildrenCache(old, temp, false),
+      );
+      return { previous, targetKey };
     },
-    onError: (_e, _v, ctx) => { if (ctx?.previous) queryClient.setQueryData(["folders"], ctx.previous); },
-    onSettled: () =>{ queryClient.invalidateQueries({ queryKey: ["folders"] })
-      queryClient.invalidateQueries({ queryKey: ["workspaceFoldersOnly"] });
-  },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(ctx.targetKey, ctx.previous);
+      }
+    },
+    onSettled: (_data, _err, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: explorerKeys.children(variables.parentId ?? null),
+      });
+    },
   });
 
   const { mutate: createChat, mutateAsync: createChatAsync } = useMutation({
-    mutationFn: ({ title, folderId ,type}: { title: string; folderId: string | null,type?:string }) =>
-      type&&type==="agent"?apiCreateChat(title, folderId,type):apiCreateChat(title, folderId),
-    
+    mutationFn: ({
+      title,
+      folderId,
+      type,
+    }: {
+      title: string;
+      folderId: string | null;
+      type?: string;
+    }) =>
+      type && type === "agent"
+        ? apiCreateChat(title, folderId, type)
+        : apiCreateChat(title, folderId),
     onMutate: async ({ title, folderId, type }) => {
-      await queryClient.cancelQueries({ queryKey: ["chats"] });
-      const previous = queryClient.getQueryData(["chats"]);
-      queryClient.setQueryData(["chats"], (old: Chat[] | undefined) => {
-        if (!old) return old;
-        const temp: Chat = { _id: `temp-${Date.now()}`, title, folderId: folderId || undefined, type: (type as "normal" | "agent") || "normal" };
-        return [...old, temp];
-      });
-      return { previous };
+      const targetParentId = folderId ?? null;
+      const targetKey = explorerKeys.children(targetParentId);
+      await queryClient.cancelQueries({ queryKey: targetKey });
+      const previous =
+        queryClient.getQueryData<InfiniteData<ExplorerChildrenResponse>>(targetKey);
+
+      const temp: FileNode = {
+        id: `temp-${Date.now()}`,
+        name: title,
+        type: "chat",
+        parentId: targetParentId,
+        chatType: (type as "normal" | "agent") || "normal",
+        children: [],
+        isExpanded: false,
+        contextParents: [],
+      };
+
+      const isSystemChats =
+        !!targetParentId && targetParentId === systemChatsFolderId;
+
+      queryClient.setQueryData<InfiniteData<ExplorerChildrenResponse>>(
+        targetKey,
+        (old) => insertNodeInChildrenCache(old, temp, isSystemChats),
+      );
+      return { previous, targetKey };
     },
-    onError: (_e, _v, ctx) => { if (ctx?.previous) queryClient.setQueryData(["chats"], ctx.previous); },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["chats"] }),
+    onError: (_e, _v, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(ctx.targetKey, ctx.previous);
+      }
+    },
+    onSettled: (_data, _err, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: explorerKeys.children(variables.folderId ?? null),
+      });
+    },
   });
 
   return { createFolder, createChat, createChatAsync };

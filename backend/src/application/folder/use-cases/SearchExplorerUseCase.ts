@@ -2,7 +2,8 @@ import { injectable, inject } from "tsyringe";
 import { IFolderRepository } from "../../../domain/folder/repositories/IFolderRepository";
 import { IChatRepository } from "../../../domain/chat/repositories/IChatRepository";
 import { IFolder } from "../../../domain/folder/entities/Folder";
-import { IChat } from "../../../domain/chat/entities/Chat";
+
+const SEARCH_RESULT_LIMIT = 30;
 
 export interface SearchExplorerInput {
   userId: string;
@@ -31,37 +32,41 @@ export class SearchExplorerUseCase {
 
   public async execute(input: SearchExplorerInput): Promise<SearchResultItem[]> {
     const { userId, query, type = "all", folderId } = input;
-    
-    
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) {
+      return [];
+    }
+
     const allFolders = await this.folderRepository.findAllByUserId(userId);
     const folderMap = new Map<string, IFolder>();
-    allFolders.forEach(f => folderMap.set(f._id, f));
+    allFolders.forEach((f) => folderMap.set(f._id, f));
 
-   
-    let allowedFolderIds: Set<string> | null = null;
+    let allowedFolderIdList: string[] | null = null;
     if (folderId) {
-      allowedFolderIds = new Set<string>();
-      allowedFolderIds.add(folderId);
-      
+      const allowedFolderIds = new Set<string>([folderId]);
+
       const getDescendants = (parentId: string) => {
-        allFolders.forEach(f => {
-          if (f.parentId === parentId && !allowedFolderIds!.has(f._id)) {
-            allowedFolderIds!.add(f._id);
+        allFolders.forEach((f) => {
+          if (f.parentId === parentId && !allowedFolderIds.has(f._id)) {
+            allowedFolderIds.add(f._id);
             getDescendants(f._id);
           }
         });
       };
       getDescendants(folderId);
+      allowedFolderIdList = Array.from(allowedFolderIds);
     }
 
-    const searchRegex = new RegExp(query, "i");
+    const escapedQuery = trimmedQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const searchRegex = new RegExp(escapedQuery, "i");
     const results: SearchResultItem[] = [];
-
 
     const getBreadcrumbs = (itemFolderId: unknown): { id: string; name: string }[] => {
       const breadcrumbs: { id: string; name: string }[] = [];
       let currentId = itemFolderId ? String(itemFolderId) : null;
-      while (currentId && folderMap.has(currentId)) {
+      const visited = new Set<string>();
+      while (currentId && folderMap.has(currentId) && !visited.has(currentId)) {
+        visited.add(currentId);
         const folder = folderMap.get(currentId)!;
         breadcrumbs.unshift({ id: folder._id, name: folder.name });
         currentId = folder.parentId;
@@ -69,18 +74,20 @@ export class SearchExplorerUseCase {
       return breadcrumbs;
     };
 
-   
     if (type === "all" || type === "folder") {
-      allFolders.forEach(folder => {
-        if (allowedFolderIds && !allowedFolderIds.has(folder._id)) return;
-        if (!searchRegex.test(folder.name)) return;
+      const matchedFolders = await this.folderRepository.searchByUserId(userId, {
+        regex: searchRegex,
+        allowedFolderIds: allowedFolderIdList,
+        limit: SEARCH_RESULT_LIMIT,
+      });
 
+      matchedFolders.forEach((folder) => {
         results.push({
           id: folder._id,
           name: folder.name,
           type: "folder",
           parentId: folder.parentId,
-          breadcrumbs: getBreadcrumbs(folder.parentId), 
+          breadcrumbs: getBreadcrumbs(folder.parentId),
           color: folder.color,
           isSystemFolder: folder.isSystemFolder,
           createdAt: folder.createdAt || new Date(),
@@ -88,16 +95,17 @@ export class SearchExplorerUseCase {
       });
     }
 
- 
     if (type === "all" || type === "chat" || type === "agent") {
-      const allChats = await this.chatRepository.findAllByUserId(userId);
-      allChats.forEach(chat => {
+      const matchedChats = await this.chatRepository.searchByUserId(userId, {
+        regex: searchRegex,
+        allowedFolderIds: allowedFolderIdList,
+        type: type === "agent" ? "agent" : type === "chat" ? "normal" : undefined,
+        limit: SEARCH_RESULT_LIMIT,
+      });
+
+      matchedChats.forEach((chat) => {
         const chatFolderIdStr = chat.folderId ? chat.folderId.toString() : null;
-        if (allowedFolderIds && (!chatFolderIdStr || !allowedFolderIds.has(chatFolderIdStr))) return;
-        
         const chatType = chat.type === "agent" ? "agent" : "chat";
-        if (type !== "all" && type !== chatType) return;
-        if (!searchRegex.test(chat.title)) return;
 
         results.push({
           id: chat._id,
@@ -110,9 +118,8 @@ export class SearchExplorerUseCase {
       });
     }
 
-   
     results.sort((a, b) => a.name.localeCompare(b.name));
 
-    return results;
+    return results.slice(0, SEARCH_RESULT_LIMIT);
   }
 }

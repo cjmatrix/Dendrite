@@ -1,6 +1,7 @@
 
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { explorerKeys } from "../../explorer/api/explorerApi";
 import { sendAgentMessage } from "../api/chatApi";
 
 
@@ -71,8 +72,9 @@ export const useSendAgentMessageMutation=()=>{
         onSuccess: (data, variables) => {
             queryClient.invalidateQueries({ queryKey: ["chatMessages", variables.chatId] });
             if(data.type==="success"){
-                queryClient.invalidateQueries({queryKey:["folders"]})
-                 queryClient.invalidateQueries({queryKey:["chats"]})
+                queryClient.invalidateQueries({ queryKey: explorerKeys.all });
+                queryClient.invalidateQueries({queryKey:["folders"]});
+                queryClient.invalidateQueries({queryKey:["chats"]});
             }
         }
     })

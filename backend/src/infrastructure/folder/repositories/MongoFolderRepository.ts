@@ -34,7 +34,86 @@ export class MongoFolderRepository
   }
 
   async findAllByUserId(userId: string): Promise<IFolder[]> {
-    const docs = await this.model.find({ userId }).session(this.getSession()).sort({ createdAt: 1, _id: 1 }).lean();
+    const docs = await this.model
+      .find({ userId })
+      .select("-behavior")
+      .session(this.getSession())
+      .sort({ createdAt: 1, _id: 1 })
+      .lean();
+    return docs.map(doc => this.mapToDomain(doc));
+  }
+
+  async findByParentPaged(userId: string, parentId: string | null, limit: number): Promise<IFolder[]> {
+    const docs = await this.model
+      .find({ userId, parentId })
+      .select("_id userId name parentId isSystemFolder color isExpanded ownerId createdAt updatedAt")
+      .session(this.getSession())
+      .sort({ createdAt: 1, _id: 1 })
+      .limit(limit)
+      .lean();
+    return docs.map(doc => this.mapToDomain(doc));
+  }
+
+  async findAncestors(userId: string, folderId: string): Promise<{ id: string; name: string }[]> {
+    if (!mongoose.Types.ObjectId.isValid(folderId) || !mongoose.Types.ObjectId.isValid(userId)) {
+      return [];
+    }
+
+    const [result] = await this.model.aggregate([
+      {
+        $match: {
+          _id: new mongoose.Types.ObjectId(folderId),
+          userId: new mongoose.Types.ObjectId(userId),
+        },
+      },
+      { $project: { _id: 1, name: 1, parentId: 1 } },
+      {
+        $graphLookup: {
+          from: "folders",
+          startWith: "$parentId",
+          connectFromField: "parentId",
+          connectToField: "_id",
+          as: "ancestors",
+          maxDepth: 20,
+          depthField: "depth",
+          restrictSearchWithMatch: {
+            userId: new mongoose.Types.ObjectId(userId),
+          },
+        },
+      },
+    ]);
+
+    if (!result) return [];
+
+    const ancestors = Array.isArray(result.ancestors)
+      ? [...result.ancestors]
+          .sort((a, b) => (b.depth ?? 0) - (a.depth ?? 0))
+          .map((a) => ({ id: String(a._id), name: String(a.name) }))
+      : [];
+
+    ancestors.push({ id: String(result._id), name: String(result.name) });
+    return ancestors;
+  }
+
+  async searchByUserId(
+    userId: string,
+    options: { regex: RegExp; allowedFolderIds?: string[] | null; limit: number }
+  ): Promise<IFolder[]> {
+    const filter: Record<string, unknown> = {
+      userId,
+      name: { $regex: options.regex },
+    };
+    if (options.allowedFolderIds) {
+      filter._id = { $in: options.allowedFolderIds };
+    }
+
+    const docs = await this.model
+      .find(filter)
+      .select("_id userId name parentId color isSystemFolder createdAt")
+      .session(this.getSession())
+      .sort({ name: 1 })
+      .limit(options.limit)
+      .lean();
     return docs.map(doc => this.mapToDomain(doc));
   }
 

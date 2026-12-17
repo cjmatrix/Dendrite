@@ -1,7 +1,47 @@
 import api from "../../../lib/axios";
 import type { Folder } from "../types/Folder";
 import type { Chat } from "../../chat/types/Chat";
-import type { FolderBehaviorData, SearchItem } from "../types/types";
+import type { FileNode, FolderBehaviorData, SearchItem } from "../types/types";
+
+export type ExplorerChildrenParams = {
+  parentId: string | null;
+  cursor?: string | null;
+  limit: number;
+  sort: "asc" | "desc";
+  foldersOnly?: boolean;
+};
+
+export type ExplorerChildrenResponse = {
+  items: FileNode[];
+  nextCursor: string | null;
+  parentFolder?: {
+    id: string;
+    name: string;
+    parentId: string | null;
+    breadcrumbs?: { id: string; name: string }[];
+  } | null;
+};
+
+export const explorerKeys = {
+  all: ["explorer", "children"] as const,
+  children: (parentId: string | null) =>
+    ["explorer", "children", parentId ?? "root"] as const,
+};
+
+export const getExplorerChildren = async (
+  params: ExplorerChildrenParams,
+): Promise<ExplorerChildrenResponse> => {
+  const res = await api.get("/explorer/children", {
+    params: {
+      parentId: params.parentId ?? "root",
+      ...(params.cursor ? { cursor: params.cursor } : {}),
+      limit: params.limit,
+      sort: params.sort,
+      ...(params.foldersOnly ? { foldersOnly: "true" } : {}),
+    },
+  });
+  return res.data.data;
+};
 
 // Folders
 export const getFolders = async (): Promise<Folder[]> => {

@@ -67,6 +67,6 @@ const FolderSchema = new Schema({
 });
 
 
-FolderSchema.index({ userId: 1, parentId: 1 });
+FolderSchema.index({ userId: 1, parentId: 1, createdAt: 1, _id: 1 });
 
 export const Folder = mongoose.model('Folder', FolderSchema);

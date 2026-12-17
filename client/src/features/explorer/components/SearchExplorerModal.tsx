@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Folder, MessageSquare, Brain, Search, X, ChevronRight } from "lucide-react";
-import { searchExplorer } from "../api/explorerApi";
+import { searchExplorer, explorerKeys, type ExplorerChildrenResponse } from "../api/explorerApi";
 import { useAppSelector } from "../../../store/store";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { createPortal } from "react-dom";
 import { useDebouncedValue } from "../../../components/common/useDebouncedValue";
@@ -10,12 +11,14 @@ import type { SearchItem, FileNode } from "../types/types";
 interface SearchExplorerModalProps {
   onClose: () => void;
   initialFolderId?: string;
+  initialFolderName?: string;
   onNavigate?: (type: "folder" | "chat" | "agent", id: string) => void;
 }
 
 export const SearchExplorerModal: React.FC<SearchExplorerModalProps> = ({
   onClose,
   initialFolderId,
+  initialFolderName: initialFolderNameProp,
   onNavigate,
 }) => {
   const [query, setQuery] = useState("");
@@ -24,6 +27,7 @@ export const SearchExplorerModal: React.FC<SearchExplorerModalProps> = ({
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const tree = useAppSelector(state => state.explorer.tree);
+  const queryClient = useQueryClient();
 
   const debouncedQuery = useDebouncedValue(query, 500);
 
@@ -112,7 +116,16 @@ export const SearchExplorerModal: React.FC<SearchExplorerModalProps> = ({
     return null;
   };
 
-  const initialFolderName = initialFolderId ? findNode(tree, initialFolderId)?.name : null;
+  const cachedParentName = initialFolderId
+    ? queryClient.getQueryData<InfiniteData<ExplorerChildrenResponse>>(
+        explorerKeys.children(initialFolderId),
+      )?.pages[0]?.parentFolder?.name
+    : null;
+
+  const initialFolderName =
+    initialFolderNameProp ||
+    cachedParentName ||
+    (initialFolderId ? findNode(tree, initialFolderId)?.name : null);
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">

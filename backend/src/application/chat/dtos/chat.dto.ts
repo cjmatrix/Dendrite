@@ -51,6 +51,7 @@ export const SaveSubChatBodySchema = z.object({
 
 export interface ChatOutputDTO extends IChat {
   id?: string;
+  breadcrumbs?: { id: string; name: string }[];
 }
 
 export interface DeleteChatOutputDTO {

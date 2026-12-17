@@ -37,3 +37,17 @@ export const MoveCardsToDeckInputSchema = z.object({
 });
 
 export type MoveCardsToDeckInputDTO = z.infer<typeof MoveCardsToDeckInputSchema>;
+
+export const GetDecksQuerySchema = z.object({
+  q: z
+    .string()
+    .optional()
+    .transform((val) => (val ? val.trim() : "")),
+  cursor: z
+    .string()
+    .optional()
+    .transform((val) => (!val || val === "null" ? null : val)),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(10),
+});
+
+export type GetDecksQueryDTO = z.infer<typeof GetDecksQuerySchema>;

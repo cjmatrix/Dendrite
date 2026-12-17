@@ -79,6 +79,7 @@ const RecallSchema = new mongoose.Schema({
   },
 });
 
-RecallSchema.index({ userId: 1, deckId: 1 });
+RecallSchema.index({ userId: 1, nextReview: -1, _id: -1 });
+RecallSchema.index({ userId: 1, deckId: 1, nextReview: -1, _id: -1 });
 
 export default mongoose.model("Recall", RecallSchema);

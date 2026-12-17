@@ -25,5 +25,6 @@ const DeckSchema = new mongoose.Schema({
 });
 
 DeckSchema.index({ userId: 1, name: 1 }, { unique: true });
+DeckSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 
 export default mongoose.model("Deck", DeckSchema);

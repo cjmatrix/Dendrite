@@ -97,6 +97,7 @@ import { MoveCardsToDeck } from "../application/deck/use-cases/MoveCardsToDeck";
 import { GetDeckStats } from "../application/deck/use-cases/GetDeckStats";
 import { CreateFolder } from "../application/folder/use-cases/CreateFolder";
 import { GetFolders } from "../application/folder/use-cases/GetFolders";
+import { GetExplorerChildren } from "../application/folder/use-cases/GetExplorerChildren";
 import { UpdateFolder } from "../application/folder/use-cases/UpdateFolder";
 import { DeleteFolder } from "../application/folder/use-cases/DeleteFolder";
 import { UpdateFolderBehavior } from "../application/folder/use-cases/UpdateFolderBehavior";
@@ -252,6 +253,7 @@ container.registerSingleton("IGetDeckStatsUseCase", GetDeckStats);
 
 container.registerSingleton("ICreateFolderUseCase", CreateFolder);
 container.registerSingleton("IGetFoldersUseCase", GetFolders);
+container.registerSingleton("IGetExplorerChildrenUseCase", GetExplorerChildren);
 container.registerSingleton("IUpdateFolderUseCase", UpdateFolder);
 container.registerSingleton("IDeleteFolderUseCase", DeleteFolder);
 container.registerSingleton(

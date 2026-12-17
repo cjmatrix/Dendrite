@@ -27,7 +27,13 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { markdownComponents } from "../../chat/components/markdown/MarkdownComponents";
 import { fixMalformedPlantUML } from "../../chat/components/MessageContent";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import api from "../../../lib/axios";
 import React, { useState, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -47,9 +53,10 @@ import "prismjs/components/prism-go";
 import "prismjs/components/prism-rust";
 import "prismjs/components/prism-markdown";
 import "prismjs/themes/prism-tomorrow.css";
-import { getDecks, getDeckStats, moveCardToDeck } from "../api/deckApi";
+import { getDeckStats, moveCardToDeck } from "../api/deckApi";
 import type { Deck } from "../api/deckApi";
 import { CreateDeckModal } from "./CreateDeckModal";
+import { useDecksInfinite } from "../hooks/useDecksInfinite";
 import toast from "react-hot-toast";
 
 interface Card {
@@ -63,6 +70,11 @@ interface Card {
   repetitions: number;
   interval: number;
   easeFactor: number;
+}
+
+interface DueCardsPage {
+  cards: Card[];
+  nextCursor: string | null;
 }
 
 const LEARNING_STEPS = [1, 10, 30];
@@ -124,23 +136,34 @@ function formatInterval(iv: { value: number; unit: "m" | "d" }): string {
 
 interface MoveToDeckDropdownProps {
   card: Card;
-  decks: Deck[];
   onMove: (cardId: string, deckId: string | null) => void;
   onCreateDeck?: () => void;
 }
 
 const MoveToDeckDropdown: React.FC<MoveToDeckDropdownProps> = ({
   card,
-  decks,
   onMove,
   onCreateDeck,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [deckSearch, setDeckSearch] = useState("");
   const dropdownRef = React.useRef<HTMLDivElement>(null);
 
- 
+  const {
+    decks: dropdownDecks,
+    isLoading: isLoadingDecks,
+    isFetching: isFetchingDecks,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+    debouncedSearch,
+  } = useDecksInfinite(deckSearch, { enabled: isOpen, limit: 10 });
+
   React.useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setDeckSearch("");
+      return;
+    }
     const handler = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setIsOpen(false);
@@ -151,8 +174,15 @@ const MoveToDeckDropdown: React.FC<MoveToDeckDropdownProps> = ({
   }, [isOpen]);
 
   const options = [
-    { id: null, name: "All (No Deck)", color: "#71717a", dueCardCount: undefined },
-    ...decks.map((d) => ({ id: d._id, name: d.name, color: d.color, dueCardCount: d.dueCardCount })),
+    ...(!debouncedSearch
+      ? [{ id: null as string | null, name: "All (No Deck)", color: "#71717a", dueCardCount: undefined as number | undefined }]
+      : []),
+    ...dropdownDecks.map((d) => ({
+      id: d._id as string | null,
+      name: d.name,
+      color: d.color,
+      dueCardCount: d.dueCardCount,
+    })),
   ];
 
   const filteredOptions = options.filter((o) => {
@@ -178,36 +208,82 @@ const MoveToDeckDropdown: React.FC<MoveToDeckDropdownProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-white/10 bg-neutral-900 shadow-2xl z-50 py-1 animate-in fade-in slide-in-from-top-2 duration-150">
-          {filteredOptions.length > 0 && (
-            <div className="max-h-48 overflow-y-auto">
-              {filteredOptions.map((opt) => (
+        <div className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-white/10 bg-neutral-900 shadow-2xl z-50 py-1.5 animate-in fade-in slide-in-from-top-2 duration-150">
+          <div className="px-2 pb-1.5 border-b border-white/10">
+            <div className="relative flex items-center">
+              <Search size={12} className="absolute left-2.5 text-zinc-500 pointer-events-none" />
+              <input
+                type="text"
+                value={deckSearch}
+                onChange={(e) => setDeckSearch(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                placeholder="Search decks..."
+                className="w-full bg-neutral-800/80 border border-white/10 focus:border-blue-500/40 rounded-lg pl-7 pr-6 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 outline-none"
+              />
+              {isFetchingDecks && !isFetchingNextPage ? (
+                <Loader size={11} className="absolute right-2 animate-spin text-zinc-500" />
+              ) : deckSearch ? (
                 <button
-                  key={opt.id ?? "all"}
-                  onClick={() => {
-                    onMove(card._id, opt.id);
-                    setIsOpen(false);
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-white/5 transition-colors text-left"
+                  type="button"
+                  onClick={() => setDeckSearch("")}
+                  className="absolute right-2 text-zinc-500 hover:text-zinc-300"
                 >
-                  <div
-                    className="w-3 h-3 rounded-full shrink-0"
-                    style={{ backgroundColor: opt.color }}
-                  />
-                  <span className="text-xs text-zinc-300 truncate flex-1">
-                    {opt.name}
-                  </span>
-                  {opt.dueCardCount !== undefined && (
-                    <span className="text-[10px] text-zinc-500 font-mono shrink-0">
-                      {opt.dueCardCount}
-                    </span>
-                  )}
+                  <X size={11} />
                 </button>
-              ))}
+              ) : null}
             </div>
-          )}
+          </div>
+
+          <div className="max-h-52 overflow-y-auto pt-1">
+            {isLoadingDecks ? (
+              <div className="flex items-center justify-center py-4">
+                <Loader size={14} className="animate-spin text-zinc-500" />
+              </div>
+            ) : filteredOptions.length > 0 ? (
+              <>
+                {filteredOptions.map((opt) => (
+                  <button
+                    key={opt.id ?? "all"}
+                    onClick={() => {
+                      onMove(card._id, opt.id);
+                      setIsOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-white/5 transition-colors text-left"
+                  >
+                    <div
+                      className="w-3 h-3 rounded-full shrink-0"
+                      style={{ backgroundColor: opt.color }}
+                    />
+                    <span className="text-xs text-zinc-300 truncate flex-1">
+                      {opt.name}
+                    </span>
+                    {opt.dueCardCount !== undefined && (
+                      <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+                        {opt.dueCardCount}
+                      </span>
+                    )}
+                  </button>
+                ))}
+                {hasNextPage && (
+                  <button
+                    type="button"
+                    onClick={() => fetchNextPage()}
+                    disabled={isFetchingNextPage}
+                    className="w-full px-3 py-1.5 text-[11px] font-semibold text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 transition-colors text-center disabled:opacity-50"
+                  >
+                    {isFetchingNextPage ? "Loading..." : "Load more decks"}
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="px-3 py-3 text-center text-[11px] text-zinc-500">
+                No decks found
+              </div>
+            )}
+          </div>
+
           {onCreateDeck && (
-            <div className={filteredOptions.length > 0 ? "border-t border-white/10 mt-1 pt-1" : ""}>
+            <div className="border-t border-white/10 mt-1 pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -384,7 +460,6 @@ const RecallCard: React.FC<RecallCardProps> = ({
           {/* Move to Deck */}
           <MoveToDeckDropdown
             card={card}
-            decks={decks}
             onMove={onMoveToDeck}
             onCreateDeck={onCreateDeck}
           />
@@ -631,30 +706,65 @@ export default function RecallPage({ onClose }: RecallPageProps) {
   const navigate = useNavigate();
   const { token } = useParams<{ token?: string }>();
 
-  // "all" means no filter, null means undecked cards, string means specific deck
+ 
   const [selectedDeckFilter, setSelectedDeckFilter] = useState<string | null | "all">("all");
+  const [selectedDeckMeta, setSelectedDeckMeta] = useState<Deck | null>(null);
+  const [deckSearch, setDeckSearch] = useState("");
 
-  // Build query key and params based on deck filter
+
   const deckQueryParam = selectedDeckFilter === "all" ? undefined : selectedDeckFilter;
 
-  const { data: cards = [], isLoading } = useQuery({
+  const {
+    data: dueCardsData,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useInfiniteQuery<DueCardsPage>({
     queryKey: ["dueCards", selectedDeckFilter],
-    queryFn: async () => {
-      const params: Record<string, string> = {};
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const params: Record<string, string | number> = { limit: 15 };
       if (deckQueryParam !== undefined) {
         params.deckId = deckQueryParam === null ? "null" : deckQueryParam;
+      }
+      if (pageParam) {
+        params.cursor = pageParam as string;
       }
       const res = await api.get("/recall", { params });
       return res.data.data;
     },
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 1000 * 60 * 5,
   });
 
-  const { data: decks = [] } = useQuery({
-    queryKey: ["decks"],
-    queryFn: getDecks,
-    staleTime: 1000 * 60 * 2,
-  });
+  const cards = useMemo(
+    () => dueCardsData?.pages.flatMap((page) => page.cards) ?? [],
+    [dueCardsData],
+  );
+
+  const {
+    decks,
+    isLoading: isDecksLoading,
+    isFetching: isFetchingDecks,
+    hasNextPage: hasNextDecksPage,
+    isFetchingNextPage: isFetchingNextDecksPage,
+    fetchNextPage: fetchNextDecksPage,
+    debouncedSearch: debouncedDeckSearch,
+  } = useDecksInfinite(deckSearch, { limit: 10 });
+
+  const visibleDecks = useMemo(() => {
+    if (
+      !debouncedDeckSearch &&
+      selectedDeckMeta &&
+      typeof selectedDeckFilter === "string" &&
+      selectedDeckFilter === selectedDeckMeta._id &&
+      !decks.some((d) => d._id === selectedDeckMeta._id)
+    ) {
+      return [selectedDeckMeta, ...decks];
+    }
+    return decks;
+  }, [decks, selectedDeckMeta, selectedDeckFilter, debouncedDeckSearch]);
 
   const { data: deckStats } = useQuery({
     queryKey: ["deckStats"],
@@ -675,6 +785,22 @@ export default function RecallPage({ onClose }: RecallPageProps) {
     }
   };
 
+  const removeCardFromDueCache = (cardId: string) => {
+    queryClient.setQueriesData<InfiniteData<DueCardsPage>>(
+      { queryKey: ["dueCards"] },
+      (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          pages: old.pages.map((page) => ({
+            ...page,
+            cards: page.cards.filter((c) => c._id !== cardId),
+          })),
+        };
+      },
+    );
+  };
+
   const reviewMutation = useMutation({
     mutationFn: async ({
       cardId,
@@ -686,8 +812,19 @@ export default function RecallPage({ onClose }: RecallPageProps) {
       await api.post(`/recall/update/${cardId}`, { rating });
       return queryClient.invalidateQueries({ queryKey: ["recallCount"] });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["dueCards"] });
+    onSuccess: (_data, variables) => {
+      removeCardFromDueCache(variables.cardId);
+      queryClient.invalidateQueries({ queryKey: ["deckStats"] });
+      queryClient.invalidateQueries({ queryKey: ["decks"] });
+      const updated = queryClient.getQueryData<InfiniteData<DueCardsPage>>([
+        "dueCards",
+        selectedDeckFilter,
+      ]);
+      const remaining =
+        updated?.pages.reduce((sum, page) => sum + page.cards.length, 0) ?? 0;
+      if (remaining === 0 && hasNextPage) {
+        fetchNextPage();
+      }
     },
   });
 
@@ -696,8 +833,19 @@ export default function RecallPage({ onClose }: RecallPageProps) {
       await api.delete(`/recall/${cardId}`);
       return queryClient.invalidateQueries({ queryKey: ["recallCount"] });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["dueCards"] });
+    onSuccess: (_data, cardId) => {
+      removeCardFromDueCache(cardId);
+      queryClient.invalidateQueries({ queryKey: ["deckStats"] });
+      queryClient.invalidateQueries({ queryKey: ["decks"] });
+      const updated = queryClient.getQueryData<InfiniteData<DueCardsPage>>([
+        "dueCards",
+        selectedDeckFilter,
+      ]);
+      const remaining =
+        updated?.pages.reduce((sum, page) => sum + page.cards.length, 0) ?? 0;
+      if (remaining === 0 && hasNextPage) {
+        fetchNextPage();
+      }
     },
   });
 
@@ -708,6 +856,8 @@ export default function RecallPage({ onClose }: RecallPageProps) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dueCards"] });
+      queryClient.invalidateQueries({ queryKey: ["deckStats"] });
+      queryClient.invalidateQueries({ queryKey: ["decks"] });
     },
   });
 
@@ -715,8 +865,41 @@ export default function RecallPage({ onClose }: RecallPageProps) {
     mutationFn: async ({ cardId, deckId }: { cardId: string; deckId: string | null }) => {
       await moveCardToDeck(cardId, deckId);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["dueCards"] });
+    onSuccess: (_data, variables) => {
+
+      queryClient.setQueryData<InfiniteData<DueCardsPage>>(
+        ["dueCards", "all"],
+        (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              cards: page.cards.map((c) =>
+                c._id === variables.cardId ? { ...c, deckId: variables.deckId } : c,
+              ),
+            })),
+          };
+        },
+      );
+
+      if (selectedDeckFilter !== "all" && selectedDeckFilter !== variables.deckId) {
+        queryClient.setQueryData<InfiniteData<DueCardsPage>>(
+          ["dueCards", selectedDeckFilter],
+          (old) => {
+            if (!old) return old;
+            return {
+              ...old,
+              pages: old.pages.map((page) => ({
+                ...page,
+                cards: page.cards.filter((c) => c._id !== variables.cardId),
+              })),
+            };
+          },
+        );
+      }
+
+      queryClient.invalidateQueries({ queryKey: ["dueCards", variables.deckId] });
       queryClient.invalidateQueries({ queryKey: ["decks"] });
       queryClient.invalidateQueries({ queryKey: ["deckStats"] });
       toast.success("Card moved successfully!");
@@ -742,7 +925,16 @@ export default function RecallPage({ onClose }: RecallPageProps) {
     moveCardMutation.mutate({ cardId, deckId });
   };
 
-  if (isLoading) {
+  const pendingCount =
+    selectedDeckFilter === "all"
+      ? (deckStats?.total.dueCardCount ?? cards.length)
+      : selectedDeckFilter === null
+        ? (deckStats?.undecked.dueCardCount ?? cards.length)
+        : (deckStats?.byDeck?.[selectedDeckFilter]?.dueCardCount ??
+          visibleDecks.find((d) => d._id === selectedDeckFilter)?.dueCardCount ??
+          cards.length);
+
+  if (isLoading || (cards.length === 0 && (hasNextPage || isFetchingNextPage))) {
     return (
       <div className="flex flex-col items-center justify-center h-screen w-full text-zinc-400 bg-neutral-900">
         <Loader className="animate-spin mb-4" size={32} />
@@ -785,7 +977,10 @@ export default function RecallPage({ onClose }: RecallPageProps) {
         <CreateDeckModal
           isOpen={isCreateDeckOpen}
           onClose={() => setIsCreateDeckOpen(false)}
-          onDeckCreated={(newDeck) => setSelectedDeckFilter(newDeck._id)}
+          onDeckCreated={(newDeck) => {
+            setSelectedDeckMeta(newDeck);
+            setSelectedDeckFilter(newDeck._id);
+          }}
         />
       </div>
     );
@@ -814,7 +1009,7 @@ export default function RecallPage({ onClose }: RecallPageProps) {
                 Active Recall
               </h1>
               <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                {cards.length} cards pending in your queue
+                {pendingCount} cards pending in your queue
               </p>
             </div>
           </div>
@@ -839,108 +1034,197 @@ export default function RecallPage({ onClose }: RecallPageProps) {
           </div>
         </div>
 
-        {/* ── Deck Filter Tabs ── */}
-        <div className="flex items-center gap-2 mb-6 sm:mb-8 overflow-x-auto pb-1 scrollbar-hide">
-          {/* All tab */}
-          <button
-            onClick={() => setSelectedDeckFilter("all")}
-            className={`shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border transition-all ${
-              selectedDeckFilter === "all"
-                ? "bg-white/10 border-white/20 text-white"
-                : "bg-white/[0.03] border-white/5 text-zinc-500 hover:text-zinc-300 hover:bg-white/5"
-            }`}
-          >
-            <Layers size={13} />
-            <span>All</span>
-            {deckStats && (
-              <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-medium ${
-                  selectedDeckFilter === "all"
-                    ? "bg-white/20 text-white"
-                    : "bg-white/5 text-zinc-400"
-                }`}
-              >
-                {deckStats.total.dueCardCount}
-              </span>
-            )}
-          </button>
-
-          {/* Undecked tab */}
-          <button
-            onClick={() => setSelectedDeckFilter(null)}
-            className={`shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border transition-all ${
-              selectedDeckFilter === null
-                ? "bg-white/10 border-white/20 text-white"
-                : "bg-white/[0.03] border-white/5 text-zinc-500 hover:text-zinc-300 hover:bg-white/5"
-            }`}
-          >
-            <FolderOpen size={13} />
-            <span>No Deck</span>
-            {deckStats && (
-              <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-medium ${
-                  selectedDeckFilter === null
-                    ? "bg-white/20 text-white"
-                    : "bg-white/5 text-zinc-400"
-                }`}
-              >
-                {deckStats.undecked.dueCardCount}
-              </span>
-            )}
-          </button>
-
-          {/* Deck tabs */}
-          {decks.map((deck) => (
+        {/* ── Deck Browser & Filter Panel ── */}
+        <div className="mb-6 sm:mb-8 rounded-2xl border border-white/10 bg-neutral-950/40 p-3 sm:p-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* All tab */}
             <button
-              key={deck._id}
-              onClick={() => setSelectedDeckFilter(deck._id)}
-              className={`shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border transition-all ${
-                selectedDeckFilter === deck._id
-                  ? "text-white"
-                  : "text-zinc-500 hover:text-zinc-300"
+              onClick={() => {
+                setSelectedDeckMeta(null);
+                setSelectedDeckFilter("all");
+              }}
+              className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                selectedDeckFilter === "all"
+                  ? "bg-white/10 border-white/25 text-white shadow-sm"
+                  : "bg-white/[0.03] border-white/5 text-zinc-400 hover:text-zinc-200 hover:bg-white/5"
               }`}
-              style={
-                selectedDeckFilter === deck._id
-                  ? {
-                      backgroundColor: `${deck.color}20`,
-                      borderColor: `${deck.color}40`,
-                      color: deck.color,
-                    }
-                  : {
-                      backgroundColor: "rgba(255,255,255,0.02)",
-                      borderColor: "rgba(255,255,255,0.05)",
-                    }
-              }
             >
-              <div
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: deck.color }}
-              />
-              <span className="truncate max-w-[100px]">{deck.name}</span>
-              <span
-                className="text-[10px] px-1.5 py-0.5 rounded-full font-mono font-medium"
-                style={{
-                  backgroundColor:
-                    selectedDeckFilter === deck._id
-                      ? `${deck.color}35`
-                      : "rgba(255,255,255,0.08)",
-                  color: selectedDeckFilter === deck._id ? deck.color : "#a1a1aa",
-                }}
-              >
-                {deck.dueCardCount ?? 0}
-              </span>
+              <Layers size={13} />
+              <span>All</span>
+              {deckStats && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-medium ${
+                    selectedDeckFilter === "all"
+                      ? "bg-white/20 text-white"
+                      : "bg-white/5 text-zinc-400"
+                  }`}
+                >
+                  {deckStats.total.dueCardCount}
+                </span>
+              )}
             </button>
-          ))}
 
-          {/* Create Deck inline button in tabs */}
-          <button
-            onClick={() => setIsCreateDeckOpen(true)}
-            className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border border-dashed border-white/15 text-zinc-400 hover:text-purple-300 hover:border-purple-500/40 hover:bg-purple-500/10 transition-all"
-            title="Create New Deck"
-          >
-            <Plus size={13} />
-            <span>New Deck</span>
-          </button>
+            {/* Undecked tab */}
+            <button
+              onClick={() => {
+                setSelectedDeckMeta(null);
+                setSelectedDeckFilter(null);
+              }}
+              className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                selectedDeckFilter === null
+                  ? "bg-white/10 border-white/25 text-white shadow-sm"
+                  : "bg-white/[0.03] border-white/5 text-zinc-400 hover:text-zinc-200 hover:bg-white/5"
+              }`}
+            >
+              <FolderOpen size={13} />
+              <span>No Deck</span>
+              {deckStats && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-medium ${
+                    selectedDeckFilter === null
+                      ? "bg-white/20 text-white"
+                      : "bg-white/5 text-zinc-400"
+                  }`}
+                >
+                  {deckStats.undecked.dueCardCount}
+                </span>
+              )}
+            </button>
+
+            {/* Deck Search Input */}
+            <div className="relative flex-1 min-w-[180px]">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
+              />
+              <input
+                type="text"
+                value={deckSearch}
+                onChange={(e) => setDeckSearch(e.target.value)}
+                placeholder="Search decks..."
+                className="w-full bg-neutral-900/90 border border-white/10 focus:border-purple-500/50 rounded-xl pl-8 pr-8 py-2 text-xs text-gray-200 placeholder-zinc-500 outline-none transition-all"
+              />
+              {isFetchingDecks && !isFetchingNextDecksPage ? (
+                <Loader
+                  size={13}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-zinc-500"
+                />
+              ) : deckSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setDeckSearch("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 p-0.5 cursor-pointer"
+                  aria-label="Clear deck search"
+                >
+                  <X size={13} />
+                </button>
+              ) : null}
+            </div>
+
+            {/* Create Deck button */}
+            <button
+              onClick={() => setIsCreateDeckOpen(true)}
+              className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-dashed border-white/15 text-zinc-400 hover:text-purple-300 hover:border-purple-500/40 hover:bg-purple-500/10 transition-all cursor-pointer"
+              title="Create New Deck"
+            >
+              <Plus size={13} />
+              <span>New Deck</span>
+            </button>
+          </div>
+
+          {/* Deck Chips List */}
+          {(isDecksLoading || visibleDecks.length > 0 || debouncedDeckSearch) && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/5">
+              {isDecksLoading ? (
+                <div className="flex items-center gap-2 py-1 text-xs text-zinc-500">
+                  <Loader size={13} className="animate-spin" />
+                  <span>Loading decks...</span>
+                </div>
+              ) : visibleDecks.length > 0 ? (
+                <>
+                  {visibleDecks.map((deck) => {
+                    const isActive = selectedDeckFilter === deck._id;
+                    const dueCount =
+                      deckStats?.byDeck?.[deck._id]?.dueCardCount ??
+                      deck.dueCardCount ??
+                      0;
+                    return (
+                      <button
+                        key={deck._id}
+                        onClick={() => {
+                          setSelectedDeckMeta(deck);
+                          setSelectedDeckFilter(deck._id);
+                        }}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                          isActive
+                            ? "text-white shadow-sm"
+                            : "text-zinc-400 hover:text-zinc-200 hover:bg-white/5"
+                        }`}
+                        style={
+                          isActive
+                            ? {
+                                backgroundColor: `${deck.color}20`,
+                                borderColor: `${deck.color}50`,
+                                color: deck.color,
+                              }
+                            : {
+                                backgroundColor: "rgba(255,255,255,0.02)",
+                                borderColor: "rgba(255,255,255,0.06)",
+                              }
+                        }
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: deck.color }}
+                        />
+                        <span className="truncate max-w-[140px]">{deck.name}</span>
+                        <span
+                          className="text-[10px] px-1.5 py-0.5 rounded-full font-mono font-medium"
+                          style={{
+                            backgroundColor: isActive
+                              ? `${deck.color}35`
+                              : "rgba(255,255,255,0.07)",
+                            color: isActive ? deck.color : "#a1a1aa",
+                          }}
+                        >
+                          {dueCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  {hasNextDecksPage && (
+                    <button
+                      type="button"
+                      onClick={() => fetchNextDecksPage()}
+                      disabled={isFetchingNextDecksPage}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/25 text-purple-300 hover:text-white transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      {isFetchingNextDecksPage ? (
+                        <>
+                          <Loader size={12} className="animate-spin" />
+                          <span>Loading...</span>
+                        </>
+                      ) : (
+                        <span>Load more decks</span>
+                      )}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <div className="flex items-center gap-2 py-1 text-xs text-zinc-500">
+                  <span>No decks matching "{debouncedDeckSearch}"</span>
+                  <button
+                    type="button"
+                    onClick={() => setDeckSearch("")}
+                    className="text-purple-400 hover:text-purple-300 underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Empty state for filtered view */}
@@ -972,11 +1256,30 @@ export default function RecallPage({ onClose }: RecallPageProps) {
               onDelete={handleDelete}
               isReviewPending={reviewMutation.isPending}
               onGoToChat={handleGoToChat}
-              decks={decks}
+              decks={visibleDecks}
               onMoveToDeck={handleMoveToDeck}
               onCreateDeck={() => setIsCreateDeckOpen(true)}
             />
           ))}
+
+          {hasNextPage && (
+            <div className="flex justify-center pt-2">
+              <button
+                onClick={() => fetchNextPage()}
+                disabled={isFetchingNextPage}
+                className="px-6 py-3 rounded-2xl bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 text-sm font-semibold text-purple-300 hover:text-white transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-lg"
+              >
+                {isFetchingNextPage ? (
+                  <>
+                    <Loader size={16} className="animate-spin" />
+                    <span>Loading more cards...</span>
+                  </>
+                ) : (
+                  <span>Load more cards</span>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1011,7 +1314,10 @@ export default function RecallPage({ onClose }: RecallPageProps) {
       <CreateDeckModal
         isOpen={isCreateDeckOpen}
         onClose={() => setIsCreateDeckOpen(false)}
-        onDeckCreated={(newDeck) => setSelectedDeckFilter(newDeck._id)}
+        onDeckCreated={(newDeck) => {
+          setSelectedDeckMeta(newDeck);
+          setSelectedDeckFilter(newDeck._id);
+        }}
       />
     </div>
   );

@@ -1,3 +1,5 @@
+import { IRecallCard } from "../../../domain/recall/repositories/IRecallRepository";
+
 export interface ICreateCardUseCase {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   execute(userId: string, content: string, chatId: string, overallContext?: string, deckId?: string | null): Promise<any>;
@@ -9,8 +11,10 @@ export interface IUpdateCardUseCase {
 }
 
 export interface IGetDueCardsUseCase {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  execute(userId: string, deckId?: string | null): Promise<any>;
+  execute(
+    userId: string,
+    options?: { deckId?: string | null; cursor?: string | null; limit?: number },
+  ): Promise<{ cards: IRecallCard[]; nextCursor: string | null }>;
 }
 
 export interface IDeleteCardUseCase {

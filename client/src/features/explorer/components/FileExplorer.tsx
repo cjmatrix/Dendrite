@@ -14,13 +14,13 @@ import { setActiveSidebarRootId, toggleExplorerModal, toggleRecallOverlay, colla
 import DendritesLogo from "../../../components/DendritesLogo";
 import { logout } from "../../auth/store/authSlice";
 
-import { useFileTree, useExplorerMutations } from "../hooks/useFileExplorer";
+import { useFileExplorer, useExplorerMutations } from "../hooks/useFileExplorer";
 import { useIsMutating } from "@tanstack/react-query";
 
 export default function FileExplorer() {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-  const { tree, activeSidebarRootId, isShareMode } = useAppSelector((state) => state.explorer);
+  const { activeSidebarRootId, isShareMode } = useAppSelector((state) => state.explorer);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const { token } = useParams<{ token?: string }>();
   const user = useAppSelector((state) => state.auth.user);
@@ -44,7 +44,16 @@ export default function FileExplorer() {
   },[activeSidebarRootId])
 
 
-  const { recallCount } = useFileTree();
+  const {
+    items: rootItems,
+    activeRootName,
+    isSystemChatsRoot,
+    isLoading: isExplorerLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+    recallCount,
+  } = useFileExplorer();
   const { createFolder, createChat } = useExplorerMutations();
 
  
@@ -91,16 +100,6 @@ export default function FileExplorer() {
 
 
 
-
-  const findNode = (node: FileNode, targetId: string): FileNode | null => {
-    if (node.id === targetId) return node;
-    for (const child of node.children || []) {
-      const found = findNode(child, targetId);
-      if (found) return found;
-    }
-    return null;
-  };
-  const displayTree = activeSidebarRootId ? findNode(tree, activeSidebarRootId) || tree : tree;
 
   useEffect(() => {
     const handler = () => {
@@ -278,7 +277,7 @@ export default function FileExplorer() {
                   </button>
                 )}
                 <span className="truncate max-w-[160px] text-[10px] font-extrabold uppercase tracking-[0.15em] text-zinc-400/80">
-                  {activeSidebarRootId ? displayTree.name : (isShareMode ? "SHARED PREVIEW" : "WORKSPACE")}
+                  {activeSidebarRootId ? activeRootName : (isShareMode ? "SHARED PREVIEW" : "WORKSPACE")}
                 </span>
               </h2>
               {!isShareMode && (
@@ -334,9 +333,39 @@ export default function FileExplorer() {
               className="flex-1 overflow-y-auto px-4 py-2 scrollbar-thin scrollbar-thumb-zinc-800 hover:scrollbar-thumb-zinc-700 scrollbar-track-transparent space-y-[2px]"
               onContextMenu={handleBlankContextMenu}
             >
-              {displayTree.children?.map((child: FileNode) => (
-                <FileItem key={child.id} node={child} />
-              ))}
+              {isExplorerLoading ? (
+                <div className="px-2 py-3 space-y-2">
+                  <div className="h-6 rounded-lg bg-zinc-900/60 animate-pulse" />
+                  <div className="h-6 rounded-lg bg-zinc-900/50 animate-pulse" />
+                  <div className="h-6 rounded-lg bg-zinc-900/40 animate-pulse" />
+                </div>
+              ) : (
+                <>
+                  {rootItems.map((child: FileNode) => (
+                    <FileItem key={child.id} node={child} />
+                  ))}
+
+                  {hasNextPage && (
+                    <button
+                      onClick={() => fetchNextPage()}
+                      disabled={isFetchingNextPage}
+                      className={`w-full text-left px-2 py-1.5 text-[11px] font-semibold hover:bg-zinc-900/60 rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                        isSystemChatsRoot
+                          ? "text-cyan-400/80 hover:text-cyan-300"
+                          : "text-zinc-400 hover:text-cyan-300"
+                      }`}
+                    >
+                      {isFetchingNextPage
+                        ? isSystemChatsRoot
+                          ? "Loading older chats..."
+                          : "Loading more..."
+                        : isSystemChatsRoot
+                          ? "Load more chats"
+                          : "Show more..."}
+                    </button>
+                  )}
+                </>
+              )}
 
               {/* Root-level inline input */}
               {rootCreating && (
@@ -464,6 +493,11 @@ export default function FileExplorer() {
             setSearchInitialFolderId(activeSidebarRootId?activeSidebarRootId:undefined);
           }}
           initialFolderId={searchInitialFolderId}
+          initialFolderName={
+            searchInitialFolderId && searchInitialFolderId === activeSidebarRootId
+              ? activeRootName
+              : undefined
+          }
           onNavigate={(type, id) => {
             if (type === "folder") {
               dispatch(setActiveSidebarRootId(id));

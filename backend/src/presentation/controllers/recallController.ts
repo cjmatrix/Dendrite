@@ -98,18 +98,19 @@ export class RecallController extends BaseController {
   public getDueCards = async (req: Request, res: Response): Promise<void> => {
     try {
       const userId = this.validateUserAuth(req);
-      const deckIdQuery = req.query.deckId as string | undefined;
+      const { deckId, cursor, limit } = req.query as unknown as {
+        deckId?: string | null;
+        cursor?: string | null;
+        limit?: number;
+      };
 
-      let deckId: string | null | undefined = undefined;
-      if (deckIdQuery === "null" || deckIdQuery === "") {
-        deckId = null;
-      } else if (deckIdQuery) {
-        deckId = deckIdQuery;
-      }
+      const dueCardsPage = await this.getDueCardsUseCase.execute(userId, {
+        deckId,
+        cursor,
+        limit,
+      });
 
-      const dueCards = await this.getDueCardsUseCase.execute(userId, deckId);
-
-      this.sendSuccess(res, dueCards);
+      this.sendSuccess(res, dueCardsPage);
     } catch (error) {
       this.sendError(res, error);
     }

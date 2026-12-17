@@ -5,6 +5,12 @@ export interface IFolderRepository extends IBaseRepository<IFolder> {
   findByIdAndUserId(id: string, userId: string): Promise<IFolder | null>;
   findByUserIdAndNameAndParent(userId: string, name: string, parentId: string | null): Promise<IFolder | null>;
   findAllByUserId(userId: string): Promise<IFolder[]>;
+  findByParentPaged(userId: string, parentId: string | null, limit: number): Promise<IFolder[]>;
+  findAncestors(userId: string, folderId: string): Promise<{ id: string; name: string }[]>;
+  searchByUserId(
+    userId: string,
+    options: { regex: RegExp; allowedFolderIds?: string[] | null; limit: number }
+  ): Promise<IFolder[]>;
   findChildren(parentId: string): Promise<{ _id: string }[]>;
   update(id: string, userId: string, updates: Partial<IFolder>): Promise<IFolder | null>;
   deleteMany(ids: string[], userId: string): Promise<void>;

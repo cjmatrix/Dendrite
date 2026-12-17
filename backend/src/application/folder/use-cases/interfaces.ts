@@ -1,3 +1,14 @@
+import {
+  GetExplorerChildrenInputDTO,
+  GetExplorerChildrenOutputDTO,
+} from "../dtos/explorer.dto";
+
+export interface IGetExplorerChildrenUseCase {
+  execute(
+    input: GetExplorerChildrenInputDTO,
+  ): Promise<GetExplorerChildrenOutputDTO>;
+}
+
 export interface ICreateFolderUseCase {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   execute(userId: string, name: string, parentId: string | null): Promise<any>;

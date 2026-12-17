@@ -115,7 +115,9 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
   } = useChatMessages(id);
 
   const { messages, firstItemIndex } = useFlattenedMessages(messagesData);
-  const breadCrumbs = useBreadcrumbs(tree, id);
+  const shareBreadCrumbs = useBreadcrumbs(tree, id);
+  const breadCrumbs =
+    !isShareMode && chat?.breadcrumbs ? chat.breadcrumbs : shareBreadCrumbs;
   const latestMessageId = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const messageId = messages[index]?._id;

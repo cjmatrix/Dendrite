@@ -62,6 +62,6 @@ const ChatSchema = new Schema(
   },
 );
 
-ChatSchema.index({ userId: 1, folderId: 1 });
+ChatSchema.index({ userId: 1, folderId: 1, createdAt: -1, _id: -1 });
 
 export const Chat = mongoose.model("Chat", ChatSchema);

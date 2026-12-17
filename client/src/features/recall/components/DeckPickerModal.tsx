@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   X,
   Plus,
@@ -8,9 +8,11 @@ import {
   FolderOpen,
   Loader,
   Check,
+  Search,
 } from "lucide-react";
-import { getDecks, createDeck } from "../api/deckApi";
+import { createDeck } from "../api/deckApi";
 import type { Deck } from "../api/deckApi";
+import { useDecksInfinite } from "../hooks/useDecksInfinite";
 
 interface DeckPickerModalProps {
   isOpen: boolean;
@@ -33,14 +35,18 @@ export const DeckPickerModal: React.FC<DeckPickerModalProps> = ({
   const [isCreating, setIsCreating] = useState(false);
   const [newDeckName, setNewDeckName] = useState("");
   const [selectedColor, setSelectedColor] = useState(DECK_COLORS[0]);
+  const [deckSearch, setDeckSearch] = useState("");
   const queryClient = useQueryClient();
 
-  const { data: decks = [], isLoading: isLoadingDecks } = useQuery({
-    queryKey: ["decks"],
-    queryFn: getDecks,
-    enabled: isOpen,
-    staleTime: 1000 * 60 * 2,
-  });
+  const {
+    decks,
+    isLoading: isLoadingDecks,
+    isFetching: isFetchingDecks,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+    debouncedSearch,
+  } = useDecksInfinite(deckSearch, { enabled: isOpen, limit: 10 });
 
   const createDeckMutation = useMutation({
     mutationFn: (params: { name: string; color: string }) =>
@@ -59,6 +65,7 @@ export const DeckPickerModal: React.FC<DeckPickerModalProps> = ({
       setIsCreating(false);
       setNewDeckName("");
       setSelectedColor(DECK_COLORS[0]);
+      setDeckSearch("");
     }
   }, [isOpen]);
 
@@ -113,32 +120,60 @@ export const DeckPickerModal: React.FC<DeckPickerModalProps> = ({
           </button>
         </div>
 
+        {/* Search Bar */}
+        <div className="px-3 pt-3">
+          <div className="relative flex items-center">
+            <Search size={14} className="absolute left-3 text-zinc-500 pointer-events-none" />
+            <input
+              type="text"
+              value={deckSearch}
+              onChange={(e) => setDeckSearch(e.target.value)}
+              placeholder="Search decks..."
+              className="w-full bg-neutral-800/70 border border-white/10 focus:border-purple-500/50 rounded-xl pl-8 pr-8 py-2 text-xs text-gray-200 placeholder-zinc-500 outline-none transition-all"
+            />
+            {isFetchingDecks && !isFetchingNextPage ? (
+              <Loader size={13} className="absolute right-3 animate-spin text-zinc-500" />
+            ) : deckSearch ? (
+              <button
+                type="button"
+                onClick={() => setDeckSearch("")}
+                className="absolute right-2.5 text-zinc-500 hover:text-zinc-300 p-0.5"
+                aria-label="Clear deck search"
+              >
+                <X size={13} />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
         {/* Body */}
         <div className="px-3 py-3 max-h-[50vh] overflow-y-auto custom-scrollbar">
           {/* All (No Deck) Option */}
-          <button
-            onClick={() => onSelect(null)}
-            disabled={isLoading}
-            className="w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-white/5 transition-all group text-left disabled:opacity-50"
-          >
-            <div className="h-9 w-9 rounded-lg flex items-center justify-center bg-zinc-800 border border-zinc-700 text-zinc-400 group-hover:border-zinc-500 group-hover:text-zinc-300 transition-all shrink-0">
-              <FolderOpen size={16} />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-gray-200 group-hover:text-white transition-colors">
-                All (No Deck)
-              </p>
-              <p className="text-[11px] text-zinc-500">
-                Save without assigning to any deck
-              </p>
-            </div>
-            {isLoading && (
-              <Loader size={14} className="animate-spin text-zinc-500" />
-            )}
-          </button>
+          {!debouncedSearch && (
+            <button
+              onClick={() => onSelect(null)}
+              disabled={isLoading}
+              className="w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-white/5 transition-all group text-left disabled:opacity-50"
+            >
+              <div className="h-9 w-9 rounded-lg flex items-center justify-center bg-zinc-800 border border-zinc-700 text-zinc-400 group-hover:border-zinc-500 group-hover:text-zinc-300 transition-all shrink-0">
+                <FolderOpen size={16} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-gray-200 group-hover:text-white transition-colors">
+                  All (No Deck)
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Save without assigning to any deck
+                </p>
+              </div>
+              {isLoading && (
+                <Loader size={14} className="animate-spin text-zinc-500" />
+              )}
+            </button>
+          )}
 
           {/* Divider */}
-          {(decks.length > 0 || isCreating) && (
+          {!debouncedSearch && (decks.length > 0 || isCreating) && (
             <div className="my-2 border-t border-white/5" />
           )}
 
@@ -146,6 +181,13 @@ export const DeckPickerModal: React.FC<DeckPickerModalProps> = ({
           {isLoadingDecks && (
             <div className="flex items-center justify-center py-6">
               <Loader size={18} className="animate-spin text-zinc-500" />
+            </div>
+          )}
+
+          {/* Empty search state */}
+          {!isLoadingDecks && debouncedSearch && decks.length === 0 && (
+            <div className="py-6 text-center text-xs text-zinc-500">
+              No decks found matching "{debouncedSearch}"
             </div>
           )}
 
@@ -179,6 +221,24 @@ export const DeckPickerModal: React.FC<DeckPickerModalProps> = ({
                 </div>
               </button>
             ))}
+
+          {hasNextPage && (
+            <button
+              type="button"
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="w-full mt-1 py-2 rounded-xl text-xs font-semibold text-purple-300 hover:text-white bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              {isFetchingNextPage ? (
+                <>
+                  <Loader size={12} className="animate-spin" />
+                  <span>Loading more decks...</span>
+                </>
+              ) : (
+                <span>Load more decks</span>
+              )}
+            </button>
+          )}
 
           {/* Create New Deck - Inline Form */}
           {isCreating ? (

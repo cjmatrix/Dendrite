@@ -43,10 +43,19 @@ export class DeckController extends BaseController {
   public getDecks = async (req: Request, res: Response): Promise<void> => {
     try {
       const userId = this.validateUserAuth(req);
+      const { q, cursor, limit } = req.query as unknown as {
+        q?: string;
+        cursor?: string | null;
+        limit?: number;
+      };
 
-      const decks = await this.getDecksUseCase.execute(userId);
+      const decksPage = await this.getDecksUseCase.execute(userId, {
+        query: q,
+        cursor,
+        limit,
+      });
 
-      this.sendSuccess(res, decks);
+      this.sendSuccess(res, decksPage);
     } catch (error) {
       this.sendError(res, error);
     }

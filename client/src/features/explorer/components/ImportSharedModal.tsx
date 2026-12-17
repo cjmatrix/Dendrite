@@ -1,14 +1,12 @@
-import React, { useState, useMemo } from "react";
-import { X, Download, Loader2 } from "lucide-react";
+import React, { useState } from "react";
+import { X, Download } from "lucide-react";
 import FileDisplay from "./FileDisplay";
 import { createPortal } from "react-dom";
 import { downloadSharedLink } from "../api/shareLinkApi";
-import { getFolders } from "../api/explorerApi";
+import { explorerKeys } from "../api/explorerApi";
 import toast from "react-hot-toast";
-import { useQueryClient, useQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import type { FileNode } from "../types/types";
-import { useAppSelector } from "../../../store/store";
 
 interface ImportSharedModalProps {
   isOpen: boolean;
@@ -25,26 +23,6 @@ export const ImportSharedModal: React.FC<ImportSharedModalProps> = ({
   const [isImporting, setIsImporting] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const tree=useAppSelector(state=>state.explorer.tree)
- 
-  const { data: folders, isLoading: isFoldersLoading, error: foldersError } = useQuery({
-    queryKey: ["workspaceFoldersOnly"],
-    queryFn: () => getFolders(),
-    enabled: isOpen,
-  });
-
-
-  const customTree = useMemo(() => {
-    if (!folders) return undefined;
-
-    return {
-      id: "root",
-      name: "PROJECT",
-      type: "folder",
-      isExpanded: true,
-      children: folders as FileNode[],
-    } as FileNode;
-  }, [folders,tree]);
 
   if (!isOpen) return null;
 
@@ -58,6 +36,7 @@ export const ImportSharedModal: React.FC<ImportSharedModalProps> = ({
       toast.dismiss(loadingToast);
       toast.success("Shared content imported successfully!");
       
+      await queryClient.invalidateQueries({ queryKey: explorerKeys.all });
       await queryClient.invalidateQueries({ queryKey: ["folders"] });
       await queryClient.invalidateQueries({ queryKey: ["chats"] });
 
@@ -117,26 +96,15 @@ export const ImportSharedModal: React.FC<ImportSharedModalProps> = ({
 
         {/* Folder Browser */}
         <div className="flex-1 overflow-hidden min-h-0 bg-black/10 flex flex-col justify-center items-center">
-          {isFoldersLoading ? (
-            <div className="flex flex-col items-center gap-3 text-zinc-400">
-              <Loader2 className="animate-spin text-indigo-400" size={32} />
-              <span className="text-sm font-medium">Loading your workspace folder tree...</span>
-            </div>
-          ) : foldersError ? (
-            <div className="text-red-400 text-sm font-medium">
-              Failed to load workspace folders. Please try again.
-            </div>
-          ) : (
-            <div className="w-full h-full">
-              <FileDisplay
-                isModal={true}
-                currentFolderId={currentFolderId}
-                onFolderChange={(folderId) => setCurrentFolderId(folderId)}
-                showFoldersOnly={true}
-                customTree={customTree}
-              />
-            </div>
-          )}
+          <div className="w-full h-full">
+            <FileDisplay
+              isModal={true}
+              currentFolderId={currentFolderId}
+              onFolderChange={(folderId) => setCurrentFolderId(folderId)}
+              showFoldersOnly={true}
+              forceWorkspace={true}
+            />
+          </div>
         </div>
 
         {/* Footer */}
@@ -144,13 +112,13 @@ export const ImportSharedModal: React.FC<ImportSharedModalProps> = ({
           <button
             onClick={onClose}
             className="px-6 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-white text-sm font-bold rounded-xl transition-all"
-            disabled={isImporting || isFoldersLoading}
+            disabled={isImporting}
           >
             Cancel
           </button>
           <button
             onClick={handleImportHere}
-            disabled={isImporting || isFoldersLoading}
+            disabled={isImporting}
             className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800/80 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl transition-all flex items-center gap-2 shadow-[0_4px_20px_-10px_rgba(99,102,241,0.5)]"
           >
             <Download size={16} />

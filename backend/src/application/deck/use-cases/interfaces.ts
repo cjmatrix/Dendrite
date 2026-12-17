@@ -1,11 +1,15 @@
+import { IDeck } from "../../../domain/recall/repositories/IDeckRepository";
+
 export interface ICreateDeckUseCase {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   execute(userId: string, name: string, color?: string): Promise<any>;
 }
 
 export interface IGetDecksUseCase {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  execute(userId: string): Promise<any>;
+  execute(
+    userId: string,
+    options?: { query?: string; cursor?: string | null; limit?: number },
+  ): Promise<{ decks: IDeck[]; nextCursor: string | null }>;
 }
 
 export interface IUpdateDeckUseCase {

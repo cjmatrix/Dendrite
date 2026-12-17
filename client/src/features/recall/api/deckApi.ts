@@ -17,8 +17,27 @@ export interface DeckStats {
   total: { cardCount: number; dueCardCount: number };
 }
 
-export const getDecks = async (): Promise<Deck[]> => {
-  const res = await api.get("/deck");
+export interface GetDecksParams {
+  q?: string;
+  cursor?: string | null;
+  limit?: number;
+}
+
+export interface GetDecksResponse {
+  decks: Deck[];
+  nextCursor: string | null;
+}
+
+export const getDecks = async (
+  params: GetDecksParams = {},
+): Promise<GetDecksResponse> => {
+  const res = await api.get("/deck", {
+    params: {
+      ...(params.q ? { q: params.q } : {}),
+      ...(params.cursor ? { cursor: params.cursor } : {}),
+      ...(params.limit ? { limit: params.limit } : {}),
+    },
+  });
   return res.data.data;
 };
 
