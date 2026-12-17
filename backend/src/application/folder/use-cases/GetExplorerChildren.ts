@@ -72,7 +72,7 @@ export class GetExplorerChildren implements IGetExplorerChildrenUseCase {
           type: "folder",
           parentId: folder.parentId,
           children: [],
-          isExpanded: folder.isExpanded,
+          isExpanded: false,
           isSystemFolder: folder.isSystemFolder,
           color: folder.color,
         });

@@ -38,11 +38,11 @@ interface FileItemProps {
 
 export const FileItem: React.FC<FileItemProps> = React.memo(({ node }) => {
   const dispatch = useAppDispatch();
+  const isShareMode = useAppSelector((state) => state.explorer.isShareMode);
   const isOpen = useAppSelector((state) => {
     const v = state.explorer.isExpandedTracker[node.id];
-    return v !== undefined ? v : !!node.isExpanded;
+    return isShareMode && v === undefined ? !!node.isExpanded : !!v;
   });
-  const isShareMode = useAppSelector((state) => state.explorer.isShareMode);
   const systemChatsFolderId = useAppSelector(
     (state) => state.explorer.systemChatsFolderId,
   );
