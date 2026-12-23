@@ -26,12 +26,9 @@ export class FileUploadService {
     'text/plain',
     'text/markdown',
     'text/csv',
-    'application/json',
     'application/xml',
     'text/xml',
-    'application/yaml',
-    'text/yaml',
-    'application/x-yaml',
+    'text/html',
     'application/msword',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/vnd.ms-excel',
@@ -46,10 +43,8 @@ export class FileUploadService {
     '.txt',
     '.md',
     '.csv',
-    '.json',
     '.xml',
-    '.yaml',
-    '.yml',
+    '.html',
     '.doc',
     '.docx',
     '.xls',
@@ -57,22 +52,6 @@ export class FileUploadService {
     '.ppt',
     '.pptx',
     '.rtf',
-    '.py',
-    '.js',
-    '.ts',
-    '.tsx',
-    '.jsx',
-    '.java',
-    '.c',
-    '.cpp',
-    '.h',
-    '.hpp',
-    '.go',
-    '.rs',
-    '.php',
-    '.sql',
-    '.html',
-    '.css',
   ]);
 
   static {
@@ -187,7 +166,7 @@ export class FileUploadService {
 
       if (!isAllowedMime && !isAllowedByExt && !isAllowedZipOffice) {
         throw new AppError(
-          'Unsupported file type. Allowed: PDF, text, markdown, csv, json, xml, yaml, office docs, and common code files.',
+          'Unsupported file type. Allowed: PDF, Office docs (Word, Excel, PowerPoint), RTF, TXT, Markdown, CSV, XML, and HTML.',
           415,
         );
       }
@@ -201,7 +180,7 @@ export class FileUploadService {
 
     if (hasNullByte || !isAllowedOriginalExt) {
       throw new AppError(
-        'Unsupported file type. Allowed: PDF, text, markdown, csv, json, xml, yaml, office docs, and common code files.',
+        'Unsupported file type. Allowed: PDF, Office docs (Word, Excel, PowerPoint), RTF, TXT, Markdown, CSV, XML, and HTML.',
         415,
       );
     }

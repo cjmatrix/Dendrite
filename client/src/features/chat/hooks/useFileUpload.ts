@@ -134,7 +134,7 @@ export function useFileUpload(chatId?: string) {
     const classification = classifyFile(file);
 
     if (classification === "unsupported") {
-      alert("Please choose a valid image or supported document/code file.");
+      alert("Please choose a valid image or supported document (PDF, Office, RTF, TXT, Markdown, CSV, XML, HTML).");
       return;
     }
 

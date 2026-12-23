@@ -53,7 +53,7 @@ export class RequestDocumentUploadUrl implements IRequestDocumentUploadUrlUseCas
 
     if (!FileUploadService.isAllowedDocumentExtension(fileName)) {
       throw new AppError(
-        "Unsupported file type. Allowed: PDF, text, markdown, csv, json, xml, yaml, office docs, and common code files.",
+        "Unsupported file type. Allowed: PDF, Office docs (Word, Excel, PowerPoint), RTF, TXT, Markdown, CSV, XML, and HTML.",
         415,
       );
     }

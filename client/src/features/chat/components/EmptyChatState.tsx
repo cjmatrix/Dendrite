@@ -23,6 +23,7 @@ import { useExplorerMutations } from "../../explorer/hooks/useFileExplorer";
 import { toggleRecallOverlay, expandFolderTemporarily } from "../../explorer/store/explorerSlice";
 import { MODEL_OPTIONS,} from "../constants/models";
 import { uploadImage, uploadFile, streamDocumentProgress } from "../api/chatApi";
+import { DOCUMENT_INPUT_ACCEPT } from "../types/FileUpload";
 import toast from "react-hot-toast";
 
 interface SuggestionCard {
@@ -563,7 +564,7 @@ export default function EmptyChatState() {
                       type="file"
                       ref={fileInputRef}
                       onChange={handleFileChange}
-                      accept="image/*,application/pdf,.pdf,.txt,.md,.js,.ts,.py,.json,.csv"
+                      accept={DOCUMENT_INPUT_ACCEPT}
                       className="hidden"
                     />
                     <button

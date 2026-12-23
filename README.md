@@ -72,7 +72,7 @@ To ensure the AI never loses context and understands the user over time, Nurons 
 
 Our Retrieval-Augmented Generation (RAG) is designed for production-level accuracy:
 
-1.  **Ingestion & Parsing**: Validates magic bytes, caches hashes in Redis, and uses **LlamaParse** for high-fidelity markdown extraction from PDFs.
+1.  **Ingestion & Parsing**: Clients pre-check SHA-256 hashes for instant deduplication and upload documents directly to **AWS S3** via presigned `PUT` URLs. On confirmation, the API verifies tier size limits and magic bytes via an S3 byte-range read (`bytes=0-4199`), then queues an isolated BullMQ worker to stream the file from S3 and extract high-fidelity Markdown using **LlamaParse** (cached by content hash in Redis).
 2.  **Semantic Chunking**: Segments markdown based on structural elements and semantic boundaries (via cosine similarity drops), completely avoiding arbitrary cut-offs.
 3.  **Hybrid Retrieval**: Whenever a query is made, the system performs a hybrid search:
     - **Vector Match**: Finding semantic meaning.
@@ -107,7 +107,8 @@ Security is non-negotiable. Nurons implements custom guardrails wrapped around t
 - **MongoDB Atlas**: Persistent application data & User Profiles.
 - **Qdrant**: Vector Database for high-dimensional embeddings.
 - **Redis**: Caching, Session state, Pub/Sub.
-- **Cloudinary / AWS S3**: Object storage for documents.
+- **AWS S3**: Direct client-side presigned URL uploads & document storage.
+- **Cloudinary**: Image uploads.
 
 **AI & ML Models:**
 - **Google Gemini**: Core foundational LLM for reasoning and chat.

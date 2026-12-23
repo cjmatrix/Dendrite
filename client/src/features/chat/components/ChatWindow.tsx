@@ -66,6 +66,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSendAgentMessageMutation } from "../hooks/useAgentMutation.ts";
 
 import type { Message } from "../types/Message";
+import { DOCUMENT_INPUT_ACCEPT } from "../types/FileUpload";
 
 interface ExternalSelectionAction {
   type: "ask" | "quick";
@@ -938,7 +939,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*,.pdf,.txt,.md,.csv,.json,.xml,.yaml,.yml,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.h,.hpp,.go,.rs,.php,.rb,.sh,.sql,.html,.css"
+                  accept={DOCUMENT_INPUT_ACCEPT}
                   className="hidden"
                   onChange={(e) =>
                     handleFileSelect(e.target.files?.[0] || null)

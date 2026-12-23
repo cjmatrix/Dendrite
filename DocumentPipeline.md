@@ -14,7 +14,7 @@ This repository implements an advanced Retrieval-Augmented Generation (RAG) pipe
 
 ## Features
 
-*   **Robust Document Ingestion**: Secure and efficient document upload with in-stream validation and content hashing.
+*   **Direct-to-S3 Document Ingestion**: Pre-upload SHA-256 deduplication (`ContentHash`) followed by direct browser-to-S3 presigned `PUT` uploads, server-side `HeadObject` size verification, and `Range: bytes=0-4199` magic-byte validation (`FileUploadService`).
 *   **Intelligent Document Parsing**: Leverages LlamaParse for high-quality Markdown extraction from complex documents (e.g., PDFs).
 *   **Semantic Chunking**: Dynamically segments documents based on semantic shifts rather than arbitrary token limits, ensuring contextual integrity.
 *   **Hybrid Retrieval**: Combines semantic (vector similarity) and keyword (BM25) search for comprehensive and precise document chunk retrieval.
@@ -32,47 +32,53 @@ This pipeline handles the secure and efficient upload, validation, parsing, and 
 
 ```mermaid
 flowchart TD
-    Start((Start)) --> Upload["User Uploads Document (e.g., PDF)"]
-    Upload --> Validate["In-Stream Validation (Busboy & Magic Bytes)"]
+    Start((Start)) --> HashClient["Client Computes SHA-256 & Requests Presigned URL"]
+    HashClient --> DedupCheck{"ContentHash Cache Hit?"}
+
+    DedupCheck -- yes --> AttachCached["Attach Existing Document & Publish Complete (SSE)"]
+    AttachCached --> Stop1((Stop))
+
+    DedupCheck -- no --> DirectS3["Browser Uploads File Directly to AWS S3 (Presigned PUT)"]
+    DirectS3 --> Confirm["Client Calls /confirm-upload"]
+    Confirm --> Validate["Verify S3 Size (HeadObject) & Magic Bytes (Range 0-4199)"]
     Validate --> CheckValid{"Validation Fails?"}
-    
-    CheckValid -- yes --> Reject["Reject Document"]
-    Reject --> Stop1((Stop))
-    
-    CheckValid -- no --> Store["Store Document Temporarily"]
-    Store --> Hash["Compute Content Hash (for Caching)"]
-    Hash --> CheckCache["Check LlamaParse Cache (Redis)"]
+
+    CheckValid -- yes --> DeleteReject["Delete S3 Object & Reject"]
+    DeleteReject --> Stop2((Stop))
+
+    CheckValid -- no --> Enqueue["Enqueue BullMQ Chunk Stage"]
+    Enqueue --> WorkerDL["Worker Streams File from S3 to Local Temp"]
+    WorkerDL --> CheckCache["Check LlamaParse Cache (Redis)"]
     CheckCache --> IsHit{"Cache Hit?"}
-    
+
     IsHit -- yes --> Retrieve["Retrieve Markdown from Cache"]
     IsHit -- no --> CallAPI["Call LlamaParse API to Extract Markdown"]
     CallAPI --> CacheResult["Cache LlamaParse Result (Redis)"]
-    
+
     Retrieve --> Chunking["Apply Semantic Chunking Logic"]
     CacheResult --> Chunking
-    
-    Chunking --> StoreChunks["Store Chunks in Document Collection (with Embeddings & Metadata)"]
-    StoreChunks --> Ready["Document Ready for Retrieval"]
-    Ready --> Stop2((Stop))
+
+    Chunking --> StoreChunks["Store Dense + BM25 Vectors in Qdrant & Cleanup Temp"]
+    StoreChunks --> Ready["Document Ready for Retrieval (SSE 100%)"]
+    Ready --> Stop3((Stop))
 ```
 **Detailed Steps:**
 
-1.  **Document Upload**: A user initiates the upload of a document (e.g., PDF).
-2.  **In-Stream Validation**:
-    *   `Busboy` is used for efficient parsing of multipart form data.
-    *   `Magic Bytes` are checked in-stream to verify the file type (e.g., PDF, DOCX) ensuring security and preventing processing of malicious or incorrect file formats.
-3.  **Temporary Storage & Content Hashing**: Validated documents are temporarily stored, and a unique `content hash` is computed. This hash is crucial for global-level caching.
-4.  **LlamaParse Markdown Extraction**:
-    *   Before invoking the LlamaParse API, the system checks a `Redis` cache using the document's `content hash`.
-    *   If a `cache hit` occurs, the pre-parsed Markdown is retrieved, saving API calls and processing time.
-    *   If a `cache miss`, the document is sent to the `LlamaParse API` for advanced PDF/document parsing into structured Markdown.
-    *   The resulting Markdown is then stored in `Redis` with an appropriate TTL.
-5.  **Semantic Chunking**: The extracted Markdown undergoes a sophisticated `Semantic Chunking` process (as described in your `SemanticChunkingService`). This involves:
-    *   Breaking Markdown into structural `Segments` (headings, paragraphs, lists, code, tables).
-    *   Embedding these segments using `embeddingService`.
-    *   Detecting semantic boundaries using a `sliding window` and `cosine similarity` to ensure chunks represent coherent topics.
-    *   Enforcing `min/max token limits` to create optimal chunk sizes for LLMs.
-6.  **Chunk Storage**: The final `Semantic Chunks`, along with their `embeddings` and rich `metadata` (headings, kinds, indices), are stored in the `long-term document collection` (e.g., Qdrant, Pinecone).
+1.  **Pre-Upload Hash & Presigned URL (`POST /chats/:id/upload-url`)**:
+    *   The browser computes the file's SHA-256 hash using Web Crypto and requests a presigned upload URL.
+    *   The API validates chat access, file extension, rate limits, and tier size limits, then checks `ContentHash`. On a cache hit, the existing document is attached immediately without uploading or chunking.
+2.  **Direct Client-to-S3 Upload (`PUT`)**:
+    *   On a cache miss, the client uploads the document directly to AWS S3 using a short-lived presigned `PUT` URL pinned to `Content-Type` and `Content-Length`, bypassing API server memory and disk buffering.
+3.  **S3 Verification & Magic-Byte Check (`POST /chats/:id/confirm-upload`)**:
+    *   The API verifies the object key belongs to the user, checks actual uploaded bytes with S3 `HeadObject`, and downloads only the first 4,200 bytes (`Range: bytes=0-4199`).
+    *   `FileUploadService.validateDocumentFile` inspects binary magic bytes (plus extension/NUL-byte checks for plain-text and code files). Invalid or oversized objects are immediately deleted from S3.
+4.  **Isolated Worker Download & LlamaParse Extraction**:
+    *   BullMQ dispatches the `chunk` stage directly to a worker, which streams the file from S3 to its own local temp path and always deletes the temp file in `finally`.
+    *   Before calling the LlamaParse API, `SemanticChunkingService` checks Redis using the document's `contentHash`. On a cache hit, cached Markdown is reused; on a cache miss, LlamaParse extracts structured Markdown and caches it in Redis (24h TTL).
+5.  **Semantic Chunking**: The extracted Markdown undergoes `Semantic Chunking`:
+    *   Breaking Markdown into structural segments (headings, paragraphs, lists, code, tables).
+    *   Embedding segments and detecting topic boundaries via a sliding window and cosine similarity drops while enforcing min/max token limits.
+6.  **Vector & Metadata Storage**: Dense embeddings and BM25 sparse vectors are upserted to Qdrant, `ContentHash` and `UploadedDocument` records are persisted in MongoDB, and a `100%` completion event is pushed over Redis Pub/Sub + SSE.
 
 ### B. User Query Processing Pipeline
 

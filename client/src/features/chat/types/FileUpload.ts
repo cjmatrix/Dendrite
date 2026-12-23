@@ -32,12 +32,9 @@ export const ALLOWED_DOCUMENT_MIME_TYPES = new Set([
   "text/plain",
   "text/markdown",
   "text/csv",
-  "application/json",
   "application/xml",
   "text/xml",
-  "application/yaml",
-  "text/yaml",
-  "application/x-yaml",
+  "text/html",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.ms-excel",
@@ -45,17 +42,16 @@ export const ALLOWED_DOCUMENT_MIME_TYPES = new Set([
   "application/vnd.ms-powerpoint",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "application/rtf",
-  "application/octet-stream",
 ]);
 
 
 export const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
-  ".pdf", ".txt", ".md", ".csv", ".json", ".xml", ".yaml", ".yml",
+  ".pdf", ".txt", ".md", ".csv", ".xml", ".html",
   ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".rtf",
-  ".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".cpp",
-  ".h", ".hpp", ".go", ".rs", ".php", ".rb", ".sh", ".sql",
-  ".html", ".css",
 ]);
+
+export const DOCUMENT_INPUT_ACCEPT =
+  "image/*,.pdf,.txt,.md,.csv,.xml,.html,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf";
 
 
 export function classifyFile(file: File): "image" | "document" | "unsupported" {
