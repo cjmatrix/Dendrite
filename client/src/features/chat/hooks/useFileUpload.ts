@@ -147,21 +147,62 @@ export function useFileUpload(chatId?: string) {
         setDocumentUpload(null);
         setIsUploading(false);
       } else {
-        const result = await uploadFile(file, chatId, file.name);
-        activeDocumentIdRef.current = result.documentId;
-        setDocumentUpload({
-          documentId: result.documentId,
-          fileName: result.fileName,
-          stage: "upload",
-          status: result.status,
-          progress: 0,
-          message: "Document queued for processing",
-        });
-        setSelectedImageUrl(null);
-
         if (!chatId) {
           throw new Error("Chat ID is required for document uploads");
         }
+
+        setDocumentUpload({
+          documentId: "",
+          fileName: file.name,
+          stage: "upload",
+          status: "uploading",
+          progress: 5,
+          message: "Uploading document...",
+        });
+        setSelectedImageUrl(null);
+
+        const result = await uploadFile(file, chatId, file.name, (percent) => {
+          setDocumentUpload((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  stage: "upload",
+                  status: "uploading",
+                  progress: Math.min(40, Math.max(5, Math.round(percent * 0.4))),
+                  message: `Uploading document (${percent}%)...`,
+                }
+              : prev,
+          );
+        });
+        activeDocumentIdRef.current = result.documentId;
+
+        if (result.status === "completed" && result.fileUrl) {
+          applyProgressUpdate(
+            {
+              documentId: result.documentId,
+              chatId,
+              userId: "",
+              fileName: result.fileName,
+              stage: "chunk",
+              status: "completed",
+              progress: 100,
+              cloudinaryUrl: result.fileUrl,
+              message: "Document is ready",
+              timestamp: new Date().toISOString(),
+            },
+            true,
+          );
+          return;
+        }
+
+        setDocumentUpload({
+          documentId: result.documentId,
+          fileName: result.fileName,
+          stage: result.status === "chunking" ? "chunk" : "upload",
+          status: result.status,
+          progress: 40,
+          message: "Document queued for processing",
+        });
 
         if (streamCleanupRef.current) {
           streamCleanupRef.current();

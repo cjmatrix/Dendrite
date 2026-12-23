@@ -16,6 +16,9 @@ import {
   StreamQuickChatInputDTO,
   UploadDocumentInputDTO,
   UploadDocumentOutputDTO,
+  RequestDocumentUploadUrlInputDTO,
+  RequestDocumentUploadUrlOutputDTO,
+  ConfirmDocumentUploadInputDTO,
   ValidateChatAccessInputDTO
 } from "../dtos/chat.dto";
 import { ChatDocument, IChat } from "../../../domain/chat/entities/Chat";
@@ -81,6 +84,14 @@ export interface IStreamQuickChatUseCase {
 
 export interface IUploadDocumentUseCase {
   execute(input: UploadDocumentInputDTO): Promise<UploadDocumentOutputDTO>;
+}
+
+export interface IRequestDocumentUploadUrlUseCase {
+  execute(input: RequestDocumentUploadUrlInputDTO): Promise<RequestDocumentUploadUrlOutputDTO>;
+}
+
+export interface IConfirmDocumentUploadUseCase {
+  execute(input: ConfirmDocumentUploadInputDTO): Promise<UploadDocumentOutputDTO>;
 }
 
 export interface IValidateChatAccessUseCase {

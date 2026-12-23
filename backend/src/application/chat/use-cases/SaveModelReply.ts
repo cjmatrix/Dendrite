@@ -331,7 +331,7 @@ export class SaveModelReply implements ISaveModelReplyUseCase {
         await this.codeBlockRepository.markUndescribedAsNeedingDescription(
           chatId,
         );
-
+        
         const outboxDoc = {
           eventType: "CHAT_SUMMARY_CREATED",
           payload: {

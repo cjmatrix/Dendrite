@@ -1,3 +1,4 @@
+import axios from "axios";
 import api from "../../../lib/axios";
 import { streamingFetch } from "../../../lib/streamingFetch";
 import type { Chat } from "../types/Chat";
@@ -103,28 +104,81 @@ export const uploadImage = async (file: File, chatId?: string): Promise<ImageUpl
   return { type: "image", url: res.data.data.url };
 };
 
+const computeSha256Hex = async (file: File): Promise<string | undefined> => {
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    return undefined;
+  }
+  try {
+    const buffer = await file.arrayBuffer();
+    const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return undefined;
+  }
+};
+
 export const uploadFile = async (
   file: File,
   chatId?: string,
   fileName?: string,
+  onProgress?: (percent: number) => void,
 ): Promise<DocumentUploadResult> => {
   if (!chatId) {
     throw new Error("Chat ID is required for document uploads");
   }
-  const formData = new FormData();
-  formData.append("file", file);
-  if (fileName) {
-    formData.append("fileName", fileName);
+
+  const targetFileName = fileName || file.name;
+  const contentType = file.type || "application/octet-stream";
+  const contentHash = await computeSha256Hex(file);
+
+  const urlRes = await api.post(`/chats/${chatId}/upload-url`, {
+    fileName: targetFileName,
+    fileSize: file.size,
+    contentType,
+    ...(contentHash ? { contentHash } : {}),
+  });
+
+  const presignData = urlRes.data.data;
+
+  if (presignData.cacheHit) {
+    onProgress?.(100);
+    return {
+      type: "document",
+      documentId: presignData.documentId,
+      fileName: presignData.fileName,
+      status: presignData.status,
+      fileUrl: presignData.fileUrl,
+    };
   }
-  const res = await api.post(`/chats/${chatId}/upload-file`, formData, {
-    headers: { "Content-Type": "multipart/form-data" },
+
+  await axios.put(presignData.uploadUrl, file, {
+    headers: {
+      "Content-Type": contentType,
+    },
+    onUploadProgress: (progressEvent) => {
+      if (progressEvent.total && onProgress) {
+        const percent = Math.round(
+          (progressEvent.loaded * 100) / progressEvent.total,
+        );
+        onProgress(percent);
+      }
+    },
+  });
+
+  const confirmRes = await api.post(`/chats/${chatId}/confirm-upload`, {
+    s3Key: presignData.s3Key,
+    fileName: targetFileName,
+    documentId: presignData.documentId,
   });
 
   return {
     type: "document",
-    documentId: res.data.data.documentId,
-    fileName: res.data.data.fileName,
-    status: res.data.data.status,
+    documentId: confirmRes.data.data.documentId,
+    fileName: confirmRes.data.data.fileName,
+    status: confirmRes.data.data.status,
+    fileUrl: confirmRes.data.data.fileUrl,
   };
 };
 

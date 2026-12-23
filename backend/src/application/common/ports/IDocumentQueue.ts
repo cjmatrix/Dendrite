@@ -10,7 +10,8 @@ export interface QueueDocumentInput {
 export interface QueueChunkingInput {
   documentId: string;
   cloudinaryUrl: string;
-  filePath: string;
+  filePath?: string;
+  s3Key?: string;
   fileName: string;
   userId: string;
   chatId: string;

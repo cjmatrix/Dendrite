@@ -8,6 +8,7 @@ export interface DocumentUploadResult {
   documentId: string;
   fileName: string;
   status: "queued" | "uploading" | "uploaded" | "chunking" | "completed" | "failed";
+  fileUrl?: string;
 }
 
 export type UploadResult = ImageUploadResult | DocumentUploadResult;

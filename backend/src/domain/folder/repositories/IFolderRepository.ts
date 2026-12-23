@@ -7,6 +7,7 @@ export interface IFolderRepository extends IBaseRepository<IFolder> {
   findAllByUserId(userId: string): Promise<IFolder[]>;
   findByParentPaged(userId: string, parentId: string | null, limit: number): Promise<IFolder[]>;
   findAncestors(userId: string, folderId: string): Promise<{ id: string; name: string }[]>;
+  findEffectiveBehavior(folderId: string, userId: string): Promise<string | null>;
   searchByUserId(
     userId: string,
     options: { regex: RegExp; allowedFolderIds?: string[] | null; limit: number }

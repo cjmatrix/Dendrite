@@ -1,4 +1,4 @@
-import mongoose from "mongoose";
+import mongoose, { ClientSession } from "mongoose";
 import { Chat } from "../models/MongoChatModel";
 import { IChat } from "../../../domain/chat/entities/Chat";
 import { IChatRepository } from "../../../domain/chat/repositories/IChatRepository";
@@ -38,11 +38,26 @@ export class MongoChatRepository
   }
 
   protected override mapToDomain(doc: Record<string, unknown>): IChat {
+    const rawParent = doc.contextParent;
+    let contextParent: { _id: string; title: string | null } | null = null;
+    if (rawParent) {
+      if (typeof rawParent === "object" && "_id" in (rawParent as Record<string, unknown>)) {
+        const populated = rawParent as { _id: unknown; title?: unknown };
+        contextParent = {
+          _id: String(populated._id),
+          title: typeof populated.title === "string" ? populated.title : null,
+        };
+      } else {
+        contextParent = { _id: String(rawParent), title: null };
+      }
+    }
+
     return {
       ...doc,
       _id: (doc._id as { toString(): string }).toString(),
       userId: (doc.userId as { toString(): string }).toString(),
       folderId: doc.folderId ? (doc.folderId as { toString(): string }).toString() : null,
+      contextParent,
       documents: Array.isArray(doc.documents)
         ? doc.documents.map((d) => String(d))
         : [],
@@ -60,6 +75,81 @@ export class MongoChatRepository
 
   async findAllByUserId(userId: string): Promise<IChat[]> {
     return this.findByUserId(userId);
+  }
+
+  async findAncestorLineage(
+    startParentId: string,
+    userId: string,
+    maxDepth: number = 20,
+  ): Promise<IChat[]> {
+    const startIdStr = String(startParentId);
+    const userIdStr = String(userId);
+    if (
+      !mongoose.Types.ObjectId.isValid(startIdStr) ||
+      !mongoose.Types.ObjectId.isValid(userIdStr) ||
+      maxDepth <= 0
+    ) {
+      return [];
+    }
+
+    const startObjId = new mongoose.Types.ObjectId(startIdStr);
+    const userObjId = new mongoose.Types.ObjectId(userIdStr);
+
+    const [result] = await this.model.aggregate([
+      { $match: { _id: startObjId, userId: userObjId } },
+      {
+        $project: {
+          _id: 1,
+          userId: 1,
+          folderId: 1,
+          title: 1,
+          summary: 1,
+          unsummarizedCount: 1,
+          contextParent: 1,
+        },
+      },
+      {
+        $graphLookup: {
+          from: this.model.collection.collectionName,
+          startWith: "$contextParent",
+          connectFromField: "contextParent",
+          connectToField: "_id",
+          as: "ancestors",
+          maxDepth: Math.max(0, maxDepth - 1),
+          restrictSearchWithMatch: { userId: userObjId },
+        },
+      },
+    ]);
+
+    if (!result) return [];
+
+    const byId = new Map<string, IChat>();
+    const mapNode = (raw: Record<string, unknown>) => {
+      const mapped = this.mapToDomain(raw);
+      byId.set(mapped._id, mapped);
+    };
+
+    mapNode(result as Record<string, unknown>);
+    if (Array.isArray(result.ancestors)) {
+      for (const anc of result.ancestors) {
+        mapNode(anc as Record<string, unknown>);
+      }
+    }
+
+   
+    const ordered: IChat[] = [];
+    const visited = new Set<string>();
+    let currentId: string | null = startIdStr;
+
+    while (currentId && ordered.length < maxDepth && !visited.has(currentId)) {
+      visited.add(currentId);
+      const node = byId.get(currentId);
+      if (!node) break;
+      ordered.push(node);
+      currentId = node.contextParent?._id ?? null;
+    }
+
+    return ordered;
   }
 
   async findByFolderPaginated(
@@ -140,16 +230,19 @@ export class MongoChatRepository
     return doc ? this.mapToDomain(doc) : null;
   }
 
+  private resolveSession(options?: { session?: unknown }): ClientSession | undefined {
+    return (options?.session as ClientSession | undefined) || this.getSession() || undefined;
+  }
+
   async findByIdAndUserId(
     chatId: string,
     userId: string,
     options?: { session?: unknown },
   ): Promise<IChat | null> {
-    const activeSession = (options && options.session) || this.getSession();
+    const activeSession = this.resolveSession(options);
     const query = this.model.findOne({ _id: chatId, userId }, null);
     if (activeSession) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      query.session(activeSession as any);
+      query.session(activeSession);
     }
     const doc = await query.populate("contextParent", "title _id").lean();
     return doc ? this.mapToDomain(doc) : null;
@@ -161,13 +254,12 @@ export class MongoChatRepository
     updates: Partial<IChat>,
     options?: { session?: unknown },
   ): Promise<IChat | null> {
-    const activeSession = (options && options.session) || this.getSession();
+    const activeSession = this.resolveSession(options);
     const query = this.model.findOneAndUpdate({ _id: chatId, userId }, updates, {
       new: true,
     });
     if (activeSession) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      query.session(activeSession as any);
+      query.session(activeSession);
     }
     const doc = await query.lean();
     return doc ? this.mapToDomain(doc) : null;
@@ -177,25 +269,19 @@ export class MongoChatRepository
     chatIds: string[],
     userId: string,
     options?: { session?: unknown },
-  ): Promise<unknown> {
+  ): Promise<{ modifiedCount: number }> {
     if (!chatIds.length) {
       return { modifiedCount: 0 };
     }
 
-    const updates = chatIds.map((chatId) => ({
-      updateOne: {
-        filter: { _id: chatId, userId },
-        update: { $set: { unsummarizedCount: 0 } },
-      },
-    }));
+    const activeSession = this.resolveSession(options);
+    const result = await this.model.updateMany(
+      { _id: { $in: chatIds }, userId },
+      { $set: { unsummarizedCount: 0 } },
+      activeSession ? { session: activeSession } : undefined,
+    );
 
-    const activeSession = (options && options.session) || this.getSession();
-    const finalOptions = activeSession
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ? { session: activeSession as any, ...options }
-      : options;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return this.model.bulkWrite(updates, finalOptions as any);
+    return { modifiedCount: result.modifiedCount };
   }
 
   async delete(chatId: string, userId: string): Promise<IChat | null> {
@@ -209,16 +295,18 @@ export class MongoChatRepository
   async findByFolderIds(userId: string, folderIds: string[]): Promise<IChat[]> {
     const docs = await this.model
       .find({ folderId: { $in: folderIds }, userId })
+      .session(this.getSession())
       .lean();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return docs.map((doc: any) => this.mapToDomain(doc));
+    return docs.map((doc) => this.mapToDomain(doc));
   }
 
   async deleteManyByFolderIds(
     userId: string,
     folderIds: string[],
   ): Promise<unknown> {
-    return this.model.deleteMany({ folderId: { $in: folderIds }, userId });
+    return this.model
+      .deleteMany({ folderId: { $in: folderIds }, userId })
+      .session(this.getSession());
   }
 
   async addDocumentToChat(
@@ -235,6 +323,7 @@ export class MongoChatRepository
         },
         { new: true },
       )
+      .session(this.getSession())
       .lean();
     return doc ? this.mapToDomain(doc) : null;
   }
@@ -247,13 +336,11 @@ export class MongoChatRepository
   }
 
   async createMany(chatsData: Partial<IChat>[], options?: { session?: unknown }): Promise<IChat[]> {
-    const activeSession = (options && options.session) || this.getSession();
-    const finalOptions = activeSession
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ? { session: activeSession as any, ...options }
-      : options;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const docs = await this.model.insertMany(chatsData, finalOptions as any) as unknown as { toObject?: () => Record<string, unknown> }[];
+    const activeSession = this.resolveSession(options);
+    const docs = (await this.model.insertMany(
+      chatsData,
+      activeSession ? { session: activeSession } : {},
+    )) as unknown as { toObject?: () => Record<string, unknown> }[];
     return docs.map((doc) =>
       this.mapToDomain(doc.toObject ? doc.toObject() : doc),
     );

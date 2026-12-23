@@ -95,6 +95,62 @@ export class MongoFolderRepository
     return ancestors;
   }
 
+  async findEffectiveBehavior(folderId: string, userId: string): Promise<string | null> {
+    if (!mongoose.Types.ObjectId.isValid(folderId) || !mongoose.Types.ObjectId.isValid(userId)) {
+      return null;
+    }
+
+    const folderObjId = new mongoose.Types.ObjectId(folderId);
+    const userObjId = new mongoose.Types.ObjectId(userId);
+
+    const [result] = await this.model.aggregate([
+      { $match: { _id: folderObjId, userId: userObjId } },
+      { $project: { _id: 1, parentId: 1, "behavior.current.content": 1 } },
+      {
+        $graphLookup: {
+          from: this.model.collection.collectionName,
+          startWith: "$parentId",
+          connectFromField: "parentId",
+          connectToField: "_id",
+          as: "ancestors",
+          maxDepth: 20,
+          restrictSearchWithMatch: { userId: userObjId },
+        },
+      },
+    ]);
+
+    if (!result) return null;
+
+    type BehaviorNode = {
+      _id: unknown;
+      parentId?: unknown;
+      behavior?: { current?: { content?: string } };
+    };
+
+    const byId = new Map<string, BehaviorNode>();
+    byId.set(String(result._id), result as BehaviorNode);
+    if (Array.isArray(result.ancestors)) {
+      for (const anc of result.ancestors) {
+        byId.set(String(anc._id), anc as BehaviorNode);
+      }
+    }
+
+    const visited = new Set<string>();
+    let currentId: string | null = folderId;
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      const node = byId.get(currentId);
+      if (!node) break;
+      const content = node.behavior?.current?.content;
+      if (content && content.trim() !== "") {
+        return content;
+      }
+      currentId = node.parentId ? String(node.parentId) : null;
+    }
+
+    return null;
+  }
+
   async searchByUserId(
     userId: string,
     options: { regex: RegExp; allowedFolderIds?: string[] | null; limit: number }

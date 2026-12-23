@@ -91,20 +91,7 @@ ${lines.join("\n")}`;
     if (!folderId) return null;
 
     try {
-      const folder = await this.folderRepository.findByIdAndUserId(
-        folderId,
-        userId,
-      );
-      if (!folder) return null;
-
-      if (
-        folder.behavior?.current?.content &&
-        folder.behavior.current.content.trim() !== ""
-      ) {
-        return folder.behavior.current.content;
-      }
-
-      return await this.getFolderBehaviorRecursively(folder.parentId, userId);
+      return await this.folderRepository.findEffectiveBehavior(folderId, userId);
     } catch (err) {
       this.logger.error("Error recursively finding folder behavior:", err);
       return null;
@@ -163,8 +150,16 @@ ${lines.join("\n")}`;
       fileName: fileName || undefined,
     });
 
-    const totalMessagesInChat =
-      await this.messageRepository.countByChatId(chatId);
+    const [totalMessagesInChat, ancestorLineage] = await Promise.all([
+      this.messageRepository.countByChatId(chatId),
+      chat.contextParent?._id
+        ? this.chatRepository.findAncestorLineage(
+            chat.contextParent._id,
+            userId,
+            20,
+          )
+        : Promise.resolve([]),
+    ]);
 
     const dropSize = Math.floor(CONTEXT_WINDOW / 2);
     let dynamicWindowSize = CONTEXT_WINDOW;
@@ -184,41 +179,30 @@ ${lines.join("\n")}`;
     );
 
     let deficit = CONTEXT_WINDOW - recentMessages.length;
-    let parentChatId: string | null = chat.contextParent?._id || null;
-    let safetyDepth = 0;
     const map = new Map<string, { count: number; messages: IMessage[] }>();
     let parentSummary = null;
 
-    while (parentChatId && deficit > 0 && safetyDepth < 100 && !chat.summary) {
+    for (const parentChat of ancestorLineage) {
+      if (deficit <= 0 || chat.summary) break;
+
       const parentMessages = await this.messageRepository.findRecentByChatId(
-        parentChatId,
+        parentChat._id,
         deficit,
       );
 
       // (older) + current messages (newer)
       recentMessages = [...recentMessages, ...parentMessages];
       deficit = CONTEXT_WINDOW - recentMessages.length;
-      const parentChat = await this.chatRepository.findByIdAndUserId(
-        parentChatId,
-        userId,
-      );
 
-      if (parentChat) {
-        map.set(parentChat._id, {
-          count: parentChat.unsummarizedCount,
-          messages: [...parentMessages],
-        });
-        parentChatId = parentChat.contextParent?._id || null;
-      } else {
-        parentChatId = null;
-      }
+      map.set(parentChat._id, {
+        count: parentChat.unsummarizedCount,
+        messages: [...parentMessages],
+      });
 
-      if (!parentSummary && parentChat?.summary) {
+      if (!parentSummary && parentChat.summary) {
         parentSummary = parentChat.summary;
         break;
       }
-
-      safetyDepth++;
     }
 
     this.logger.debug(`Retrieved embeddings map`, { mapSize: map?.size || 0 });
@@ -252,17 +236,8 @@ ${lines.join("\n")}`;
     const chatIdsToSearch: string[] = [chatId];
     const inheritedSummaries: { title: string; summary: string }[] = [];
 
-    let currentParentId: string | null = chat.contextParent?._id || null;
-    let depth = 0;
     let flag = true;
-
-    while (currentParentId && depth < 50) {
-      const pChat = await this.chatRepository.findByIdAndUserId(
-        currentParentId,
-        userId,
-      );
-      if (!pChat) break;
-
+    for (const pChat of ancestorLineage) {
       const parentIdStr = pChat._id.toString();
       if (!chatIdsToSearch.includes(parentIdStr)) {
         chatIdsToSearch.push(parentIdStr);
@@ -275,9 +250,6 @@ ${lines.join("\n")}`;
           flag = false;
         }
       }
-
-      currentParentId = pChat.contextParent?._id || null;
-      depth++;
     }
 
     console.log(

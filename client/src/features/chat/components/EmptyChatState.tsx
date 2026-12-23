@@ -157,16 +157,36 @@ export default function EmptyChatState() {
         setUploadProgress({
           fileName: file.name,
           stage: "upload",
-          progress: 15,
+          progress: 10,
           status: "Uploading document...",
         });
 
-        const docRes = await uploadFile(file, chatId, file.name);
+        const docRes = await uploadFile(file, chatId, file.name, (percent) => {
+          setUploadProgress({
+            fileName: file.name,
+            stage: "upload",
+            progress: Math.min(40, Math.max(10, Math.round(percent * 0.4))),
+            status: `Uploading document (${percent}%)...`,
+          });
+        });
+
+        if (docRes.status === "completed" && docRes.fileUrl) {
+          setAttachedFile({ name: file.name, url: docRes.fileUrl });
+          setAttachedImage(null);
+          sessionStorage.setItem(
+            "initialFile",
+            JSON.stringify({ name: file.name, url: docRes.fileUrl })
+          );
+          setIsUploadingFile(false);
+          setUploadProgress(null);
+          toast.success(`Document ready: ${file.name}`);
+          return;
+        }
 
         setUploadProgress({
           fileName: file.name,
           stage: docRes.status === "chunking" ? "chunk" : "upload",
-          progress: 35,
+          progress: 40,
           status: "Processing document vectors...",
         });
 
@@ -208,9 +228,14 @@ export default function EmptyChatState() {
           }
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("File upload failed:", err);
-      toast.error(err?.message || `Failed to attach ${file.name}`);
+      const errorMessage =
+        (err as { response?: { data?: { message?: string } }; message?: string })
+          ?.response?.data?.message ||
+        (err instanceof Error ? err.message : undefined) ||
+        `Failed to attach ${file.name}`;
+      toast.error(errorMessage);
       setIsUploadingFile(false);
       setUploadProgress(null);
     } finally {

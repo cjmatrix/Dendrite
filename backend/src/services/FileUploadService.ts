@@ -165,21 +165,41 @@ export class FileUploadService {
   
    
    
+  static isAllowedDocumentExtension(filename: string): boolean {
+    const ext = path.extname(filename).toLowerCase();
+    return this.ALLOWED_DOCUMENT_EXTENSIONS.has(ext);
+  }
+
   static async validateDocumentFile(buffer: Buffer, filename?: string): Promise<void> {
     const detected = await FileType.fromBuffer(buffer);
-    const detectedMime = detected?.mime ?? 'application/octet-stream';
-    const detectedExt = detected?.ext ? `.${detected.ext}` : '';
-    
-    const isAllowedMime =
-      this.ALLOWED_DOCUMENT_MIMES.has(detectedMime) ||
-      detectedMime.startsWith('text/');
+    const originalExt = filename ? path.extname(filename).toLowerCase() : '';
 
+    if (detected) {
+      const detectedMime = detected.mime;
+      const detectedExt = `.${detected.ext}`;
+      const isAllowedMime =
+        this.ALLOWED_DOCUMENT_MIMES.has(detectedMime) ||
+        detectedMime.startsWith('text/');
+      const isAllowedZipOffice =
+        detectedMime === 'application/zip' &&
+        ['.docx', '.xlsx', '.pptx'].includes(originalExt);
+      const isAllowedByExt = this.ALLOWED_DOCUMENT_EXTENSIONS.has(detectedExt);
 
-    let isAllowedByExt = false;
-    
-     isAllowedByExt = this.ALLOWED_DOCUMENT_EXTENSIONS.has(detectedExt);
+      if (!isAllowedMime && !isAllowedByExt && !isAllowedZipOffice) {
+        throw new AppError(
+          'Unsupported file type. Allowed: PDF, text, markdown, csv, json, xml, yaml, office docs, and common code files.',
+          415,
+        );
+      }
+      return;
+    }
 
-    if (!isAllowedMime && !isAllowedByExt) {
+ 
+    const hasNullByte = buffer.includes(0);
+    const isAllowedOriginalExt =
+      !!originalExt && this.ALLOWED_DOCUMENT_EXTENSIONS.has(originalExt);
+
+    if (hasNullByte || !isAllowedOriginalExt) {
       throw new AppError(
         'Unsupported file type. Allowed: PDF, text, markdown, csv, json, xml, yaml, office docs, and common code files.',
         415,

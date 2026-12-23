@@ -5,6 +5,8 @@ import { redisConfig } from "../../config/redis";
 import { ProcessDocumentUpload } from "../../application/worker/use-cases/ProcessDocumentUpload";
 import { ProcessDocumentChunking } from "../../application/worker/use-cases/ProcessDocumentChunking";
 import { ILogger } from "../../application/common/ports/ILogger";
+import { IS3StorageService } from "../../application/common/ports/IS3StorageService";
+import { FileUploadService } from "../../services/FileUploadService";
 import { documentChunkingQueue } from "../queue/bullMqDocumentQueueInstance";
 
 interface DocumentUploadJobData {
@@ -22,6 +24,7 @@ interface DocumentChunkJobData {
   documentId: string;
   cloudinaryUrl: string;
   filePath?: string;
+  s3Key?: string;
   fileName: string;
   userId: string;
   chatId: string;
@@ -61,39 +64,59 @@ new Worker(
       }
 
       if (data.stage === "chunk") {
-        const processingPath = data.filePath || data.cloudinaryUrl;
+        let localTempPath: string | undefined =
+          data.filePath && fs.existsSync(data.filePath)
+            ? data.filePath
+            : undefined;
 
-        if (!processingPath) {
-          throw new Error(
-            "Neither filePath nor cloudinaryUrl provided for chunking stage",
-          );
+        try {
+          if (!localTempPath && data.s3Key) {
+            localTempPath = FileUploadService.generateTempFilePath(
+              data.fileName,
+            );
+            const s3Storage =
+              container.resolve<IS3StorageService>("IS3StorageService");
+            logger.info(
+              `Downloading document from S3 (${data.s3Key}) to worker temp file: ${localTempPath}`,
+            );
+            await s3Storage.downloadToTempFile(data.s3Key, localTempPath);
+          }
+
+          const processingPath = localTempPath || data.cloudinaryUrl;
+
+          if (!processingPath) {
+            throw new Error(
+              "Neither filePath, s3Key, nor fileUrl provided for chunking stage",
+            );
+          }
+
+          await job.updateProgress(20);
+
+          const chunkingUseCase = container.resolve(ProcessDocumentChunking);
+          await chunkingUseCase.execute({
+            filePath: processingPath,
+            userId: data.userId,
+            chatId: data.chatId,
+            fileName: data.fileName,
+            cloudinaryUrl: data.cloudinaryUrl,
+            documentId: data.documentId,
+          });
+
+          await job.updateProgress(100);
+
+          return {
+            stage: "chunk",
+            status: "complete",
+            documentId: data.documentId,
+          };
+        } finally {
+          if (localTempPath && fs.existsSync(localTempPath)) {
+            fs.unlinkSync(localTempPath);
+            logger.info(
+              `Cleaned up temp file after chunking: ${localTempPath}`,
+            );
+          }
         }
-
-        await job.updateProgress(20);
-
-        const chunkingUseCase = container.resolve(ProcessDocumentChunking);
-        await chunkingUseCase.execute({
-          filePath: processingPath,
-          userId: data.userId,
-          chatId: data.chatId,
-          fileName: data.fileName,
-          cloudinaryUrl: data.cloudinaryUrl,
-          documentId: data.documentId,
-        });
-
-        await job.updateProgress(100);
-
-        
-        if (data.filePath && fs.existsSync(data.filePath)) {
-          fs.unlinkSync(data.filePath);
-          logger.info(`Cleaned up temp file after chunking: ${data.filePath}`);
-        }
-
-        return {
-          stage: "chunk",
-          status: "complete",
-          documentId: data.documentId,
-        };
       }
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

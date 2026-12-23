@@ -37,6 +37,8 @@ import {
   IUploadChatImageUseCase,
   IStreamQuickChatUseCase,
   IUploadDocumentUseCase,
+  IRequestDocumentUploadUrlUseCase,
+  IConfirmDocumentUploadUseCase,
   IValidateChatAccessUseCase,
   IStreamAndSaveChatUseCase,
 } from "../../application/chat/use-cases/interfaces";
@@ -74,6 +76,10 @@ export class ChatController extends BaseController {
     private streamQuickChatUseCase: IStreamQuickChatUseCase,
     @inject("IUploadDocumentUseCase")
     private uploadDocumentUseCase: IUploadDocumentUseCase,
+    @inject("IRequestDocumentUploadUrlUseCase")
+    private requestDocumentUploadUrlUseCase: IRequestDocumentUploadUrlUseCase,
+    @inject("IConfirmDocumentUploadUseCase")
+    private confirmDocumentUploadUseCase: IConfirmDocumentUploadUseCase,
     @inject("IValidateChatAccessUseCase")
     private validateChatAccessUseCase: IValidateChatAccessUseCase,
     @inject("ILogger") private logger: ILogger,
@@ -226,6 +232,9 @@ export class ChatController extends BaseController {
       }, 15000);
 
       const onClientDisconnect = () => {
+
+         if (res.writableEnded) return;
+         
         if (heartbeatInterval) clearInterval(heartbeatInterval);
         if (!abortController.signal.aborted) {
           abortController.abort();
@@ -233,10 +242,10 @@ export class ChatController extends BaseController {
         }
       };
 
-      req.on("close", onClientDisconnect);
+      // req.on("close", onClientDisconnect);
       res.on("close", onClientDisconnect);
-      req.on("aborted", onClientDisconnect);
-      if (req.socket) req.socket.on("close", onClientDisconnect);
+      // req.on("aborted", onClientDisconnect);
+      // if (req.socket) req.socket.on("close", onClientDisconnect);
 
 
       const messageContext = await this.prepareMessageUseCase.execute({
@@ -535,6 +544,57 @@ export class ChatController extends BaseController {
       if (req.file?.path && fs.existsSync(req.file.path)) {
         fs.unlinkSync(req.file.path);
       }
+      this.sendError(res, error);
+    }
+  };
+
+  public requestDocumentUploadUrl = async (
+    req: Request,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const userId = this.validateUserAuth(req);
+      const chatId = this.getRouteParam(req, "id");
+      const userTier = (req.user?.tier || "free") as UserTier;
+      const { fileName, fileSize, contentType, contentHash } = req.body;
+
+      const result = await this.requestDocumentUploadUrlUseCase.execute({
+        userId,
+        chatId,
+        userTier,
+        fileName,
+        fileSize,
+        contentType,
+        contentHash,
+      });
+
+      this.sendSuccess(res, result, HttpStatus.OK);
+    } catch (error) {
+      this.sendError(res, error);
+    }
+  };
+
+  public confirmDocumentUpload = async (
+    req: Request,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const userId = this.validateUserAuth(req);
+      const chatId = this.getRouteParam(req, "id");
+      const userTier = (req.user?.tier || "free") as UserTier;
+      const { s3Key, fileName, documentId } = req.body;
+
+      const result = await this.confirmDocumentUploadUseCase.execute({
+        userId,
+        chatId,
+        userTier,
+        s3Key,
+        fileName,
+        documentId,
+      });
+
+      this.sendSuccess(res, result, HttpStatus.ACCEPTED);
+    } catch (error) {
       this.sendError(res, error);
     }
   };

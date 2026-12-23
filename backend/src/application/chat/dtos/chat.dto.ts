@@ -19,7 +19,7 @@ export const UpdateChatBodySchema = z.object({
 });
 
 export const SendMessageBodySchema = z.object({
-  message: z.string().max(32000, "Input cannot exceed 16,000 characters (approx. 8,000 tokens)").trim().nullable().optional(),
+  message: z.string().max(32000, "Input cannot exceed 32,000 characters (approx. 8,000 tokens)").trim().nullable().optional(),
   mode: z.string().trim().nullable().optional(),
   model: z.string().trim().nullable().optional(),
   imageUrl: z.string().trim().nullable().optional(),
@@ -44,6 +44,19 @@ export const SaveSubChatBodySchema = z.object({
   highlightedText: z.string().trim().nullable().optional(),
   messages: z.array(z.any()),
   relativeY: z.number(),
+});
+
+export const RequestDocumentUploadUrlBodySchema = z.object({
+  fileName: z.string().trim().min(1, "File name is required"),
+  fileSize: z.number().int().positive("File size must be greater than 0"),
+  contentType: z.string().trim().optional(),
+  contentHash: z.string().trim().regex(/^[a-fA-F0-9]{64}$/, "Invalid SHA-256 hash").optional(),
+});
+
+export const ConfirmDocumentUploadBodySchema = z.object({
+  s3Key: z.string().trim().min(1, "S3 key is required"),
+  fileName: z.string().trim().min(1, "File name is required"),
+  documentId: z.string().trim().uuid().optional(),
 });
 
 
@@ -195,6 +208,36 @@ export interface UploadDocumentOutputDTO {
   documentId: string;
   fileName: string;
   status: string;
+  fileUrl?: string;
+}
+
+export interface RequestDocumentUploadUrlInputDTO {
+  userId: string;
+  chatId: string;
+  userTier: string;
+  fileName: string;
+  fileSize: number;
+  contentType?: string;
+  contentHash?: string;
+}
+
+export interface RequestDocumentUploadUrlOutputDTO {
+  cacheHit: boolean;
+  documentId: string;
+  fileName: string;
+  status: string;
+  uploadUrl?: string;
+  s3Key?: string;
+  fileUrl?: string;
+}
+
+export interface ConfirmDocumentUploadInputDTO {
+  userId: string;
+  chatId: string;
+  userTier: string;
+  s3Key: string;
+  fileName: string;
+  documentId?: string;
 }
 
 export interface ValidateChatAccessInputDTO {

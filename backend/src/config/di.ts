@@ -75,6 +75,9 @@ import { UploadChatImage } from "../application/chat/use-cases/UploadChatImage";
 
 import { StreamQuickChat } from "../application/chat/use-cases/StreamQuickChat";
 import { UploadDocument } from "../application/chat/use-cases/UploadDocument";
+import { RequestDocumentUploadUrl } from "../application/chat/use-cases/RequestDocumentUploadUrl";
+import { ConfirmDocumentUpload } from "../application/chat/use-cases/ConfirmDocumentUpload";
+import { S3StorageService } from "../infrastructure/services/S3StorageService";
 import { ValidateChatAccess } from "../application/chat/use-cases/ValidateChatAccess";
 import { AIServiceAdapter } from "../infrastructure/services/AIServiceAdapter";
 import { BullMQDocumentQueue } from "../infrastructure/queue/BullMQDocumentQueue";
@@ -174,6 +177,7 @@ container.registerSingleton("IEmailPublisher", BullMQEmailPublisher);
 container.registerSingleton("IAIService", AIServiceAdapter);
 container.registerSingleton("IDocumentQueue", BullMQDocumentQueue);
 container.registerSingleton("IFileStorageService", CloudinaryStorageAdapter);
+container.registerSingleton("IS3StorageService", S3StorageService);
 container.registerSingleton(
   "IDocumentProgressPublisher",
   RedisDocumentProgressPublisher,
@@ -228,6 +232,14 @@ container.registerSingleton("IUpdateChatUseCase", UpdateChat);
 container.registerSingleton("IUploadChatImageUseCase", UploadChatImage);
 container.registerSingleton("IStreamQuickChatUseCase", StreamQuickChat);
 container.registerSingleton("IUploadDocumentUseCase", UploadDocument);
+container.registerSingleton(
+  "IRequestDocumentUploadUrlUseCase",
+  RequestDocumentUploadUrl,
+);
+container.registerSingleton(
+  "IConfirmDocumentUploadUseCase",
+  ConfirmDocumentUpload,
+);
 container.registerSingleton("IValidateChatAccessUseCase", ValidateChatAccess);
 container.registerSingleton(
   "IStreamAndSaveChatUseCase",

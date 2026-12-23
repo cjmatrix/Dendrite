@@ -8,6 +8,8 @@ import {
   SendMessageBodySchema,
   StreamQuickChatBodySchema,
   SaveSubChatBodySchema,
+  RequestDocumentUploadUrlBodySchema,
+  ConfirmDocumentUploadBodySchema,
 } from '../../application/chat/dtos/chat.dto';
 
 import { uploadPdfMiddleware } from '../middleware/uploadPdfMiddleware';
@@ -23,6 +25,8 @@ router.patch('/:id', userProtect, validateBody(UpdateChatBodySchema), (req, res,
 router.delete('/:id', userProtect, (req, res, next) => chatController.deleteChat(req, res).catch(next));
 
 router.post('/upload-image', userProtect, rateLimit("imageUploads"), chatController.uploadChatImageMiddleware, (req, res, next) => chatController.uploadChatImage(req, res).catch(next));
+router.post('/:id/upload-url', userProtect, rateLimit("documentUploads"), validateBody(RequestDocumentUploadUrlBodySchema), (req, res, next) => chatController.requestDocumentUploadUrl(req, res).catch(next));
+router.post('/:id/confirm-upload', userProtect, validateBody(ConfirmDocumentUploadBodySchema), (req, res, next) => chatController.confirmDocumentUpload(req, res).catch(next));
 router.post('/:id/upload-file', userProtect, rateLimit("documentUploads"), uploadPdfMiddleware, (req, res, next) => chatController.uploadChatPdf(req, res).catch(next));
 router.get('/:id/documents/:documentId/progress', userProtect, (req, res, next) => chatController.streamDocumentProgress(req, res).catch(next));
 router.get('/:id/documents', userProtect, (req, res, next) => chatController.getChatDocuments(req, res).catch(next));
