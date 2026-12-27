@@ -110,6 +110,7 @@ User query: "${queryText}"`;
         throw error;
       }
     }
+    //test
     return { requiresSearch: false, isInjection: false };
   }
 
