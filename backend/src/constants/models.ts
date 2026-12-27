@@ -25,8 +25,8 @@ export const MODEL_OPTIONS: ModelOption[] = [
     tier: "free",
   },
   {
-    id: "gemini-3.5-flash",
-    label: "Gemini 3 Flash",
+    id: "gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen",
     provider: "gemini",
     tier: "free",
   },

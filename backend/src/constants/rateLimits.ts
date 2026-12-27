@@ -17,7 +17,7 @@ export const MODEL_TOKEN_LIMITS: Record<string, Record<UserTier, number>> = {
     enterprise: 8_000_000,
     byok: -1,
   },
-  "gemini-3.5-flash": {
+  "gemini-4-hydrogen": {
     free: 200_000,
     pro: 1_000_000,
     enterprise: 5_000_000,

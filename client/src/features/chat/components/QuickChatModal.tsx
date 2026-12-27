@@ -343,7 +343,7 @@ export const QuickChatModal: React.FC<QuickChatModalProps> = ({
                 onClick={() => {
                   if (mode === "general") {
                     setMode("visual");
-                    setModel("gemini-3.5-flash");
+                    setModel("gemini-4-hydrogen");
                   } else {
                     setMode("general");
                   }

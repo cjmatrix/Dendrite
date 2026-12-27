@@ -161,7 +161,7 @@ User query: "${queryText}"`;
 
   static async streamAIContent(
     contents: IGeminiContent[],
-    model: string = "gemini-3.5-flash",
+    model: string = "gemini-4-hydrogen",
     signal?: AbortSignal,
     systemInstruction?: string,
   ): Promise<AsyncIterable<IAIStreamChunk>> {

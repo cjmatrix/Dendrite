@@ -135,7 +135,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
   }, [messages]);
 
   const [mode, setMode] = useState<"general" | "visual">("general");
-  const [model, setModel] = useState("gemini-3.5-flash");
+  const [model, setModel] = useState("gemini-4-hydrogen");
 
   useEffect(() => {
     const initial = sessionStorage.getItem("initialChatMode");
@@ -1173,7 +1173,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                               <button
                                 onClick={() => {
                                   setMode("visual");
-                                  setModel("gemini-3.5-flash");
+                                  setModel("gemini-4-hydrogen");
 
                                   localStorage.setItem("model", model);
                                   setIsMoreMenuOpen(false);

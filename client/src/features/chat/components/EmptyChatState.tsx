@@ -81,7 +81,7 @@ export default function EmptyChatState() {
   const [chatMode, setChatMode] = useState<"general" | "agent" | "visual">("general");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedModel, setSelectedModel] = useState(
-    () => "gemini-3.5-flash",
+    () => "gemini-4-hydrogen",
   );
   const [isModelOpen, setIsModelOpen] = useState(false);
   const [showExtraActions, setShowExtraActions] = useState(false);

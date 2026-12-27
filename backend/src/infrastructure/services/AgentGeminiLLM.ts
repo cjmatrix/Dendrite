@@ -42,7 +42,7 @@ export class AgentGeminiLLMService {
       }
       
       const model = new ChatGoogleGenerativeAI({
-        model: "gemini-3.5-flash",
+        model: "gemini-4-hydrogen",
         temperature: 0,
         apiKey: apiKey,
       });
