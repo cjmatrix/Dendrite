@@ -8,8 +8,13 @@ import "katex/dist/katex.min.css";
 import App from "./App.tsx";
 import { initializePaddle } from "@paddle/paddle-js";
 
+const paddleEnv =
+  import.meta.env.VITE_PADDLE_ENV?.trim().toLowerCase() === "sandbox"
+    ? "sandbox"
+    : "production";
+
 initializePaddle({
-  environment: "production",
+  environment: paddleEnv,
   token: import.meta.env.VITE_PADDLE_CLIENT_TOKEN || "",
   eventCallback: function(event) {
     if (event.name === "checkout.completed") {

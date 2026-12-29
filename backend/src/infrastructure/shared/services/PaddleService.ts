@@ -14,8 +14,13 @@ export class PaddleService implements IBillingProvider {
     @inject("IUserRepository") private userRepository: IUserRepository,
     @inject("ITransactionRepository") private transactionRepository: ITransactionRepository,
   ) {
+    const paddleEnv =
+      process.env.PADDLE_ENV?.trim().toLowerCase() === "sandbox"
+        ? Environment.sandbox
+        : Environment.production;
+
     this.paddle = new Paddle(process.env.PADDLE_API_KEY || "mock_api_key", {
-      environment: Environment.production,
+      environment: paddleEnv,
     });
     this.endpointSecret =
       process.env.PADDLE_WEBHOOK_SECRET || "mock_webhook_secret";
