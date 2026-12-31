@@ -3,7 +3,7 @@ export interface ITransaction {
   userId: string;
   transactionId: string;
   customerId: string;
-  subscriptionId: string;
+  subscriptionId?: string | null;
   amount: number;
   currency: string;
   tier: string;

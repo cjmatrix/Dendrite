@@ -51,6 +51,7 @@ const UserSchema = new Schema<IMongoUserDocument>(
     billingProvider: { type: String, enum: ["stripe", "paddle"], default: null },
     billingCustomerId: { type: String, default: null },
     billingSubscriptionId: { type: String, default: null },
+    lastBillingEventAt: { type: Date, default: null },
 
     byok_keys: [
       {

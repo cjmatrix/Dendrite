@@ -59,7 +59,8 @@ export interface IUser {
   passwordResetExpires?: Date;
   billingProvider?: "stripe" | "paddle" | null;
   billingCustomerId?: string;
-  billingSubscriptionId?: string;
+  billingSubscriptionId?: string | null;
+  lastBillingEventAt?: Date | null;
   tier: "free" | "pro" | "enterprise" | "byok";
   tokensUsed: number;
   settings: {

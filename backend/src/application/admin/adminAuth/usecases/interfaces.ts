@@ -1,7 +1,7 @@
 import { AdminLoginInputDTO, AdminUserOutputDTO, AdminAuthOutputDTO } from "../dtos/admin.dto";
 
 export interface IAdminLoginUseCase {
-  execute(input: AdminLoginInputDTO): Promise<AdminAuthOutputDTO>;
+  execute(input: AdminLoginInputDTO):Promise<AdminAuthOutputDTO>;
 }
 
 export interface IAdminLogoutUseCase {

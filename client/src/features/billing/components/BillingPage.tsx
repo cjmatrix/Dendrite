@@ -19,6 +19,18 @@ export default function BillingPage() {
   
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<{
+    planId: string;
+    planName: string;
+    isUpgrade: boolean;
+  } | null>(null);
+
+  const planRank: Record<string, number> = {
+    free: 0,
+    byok: 1,
+    pro: 2,
+    enterprise: 3,
+  };
 
   const checkoutMutation = useCreateCheckoutSession();
   const portalMutation = useCreatePortalSession();
@@ -57,15 +69,39 @@ export default function BillingPage() {
       return;
     }
 
-    setActivePlanId(planId);
-    
     if (planId === currentTier) {
+      setActivePlanId(planId);
       portalMutation.mutate(undefined, {
         onSettled: () => setActivePlanId(null),
       });
       return;
     }
 
+    if (currentTier !== "free") {
+      const targetPlan = plans.find((p) => p.id === planId);
+      const isUpgrade = (planRank[planId] ?? 0) >= (planRank[currentTier] ?? 0);
+      setPendingSwitch({
+        planId,
+        planName: targetPlan?.name || planId,
+        isUpgrade,
+      });
+      return;
+    }
+
+    setActivePlanId(planId);
+    checkoutMutation.mutate(
+      { tier: planId, billingCycle },
+      {
+        onSettled: () => setActivePlanId(null),
+      }
+    );
+  };
+
+  const confirmPlanSwitch = () => {
+    if (!pendingSwitch) return;
+    const { planId } = pendingSwitch;
+    setActivePlanId(planId);
+    setPendingSwitch(null);
     checkoutMutation.mutate(
       { tier: planId, billingCycle },
       {
@@ -316,6 +352,40 @@ export default function BillingPage() {
           </div>
         </div>
       </div>
+
+      {pendingSwitch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-xl border border-neutral-700 bg-neutral-900 p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-white mb-2">
+              Switch to {pendingSwitch.planName}?
+            </h3>
+            <p className="text-sm text-neutral-400 leading-relaxed mb-6">
+              {pendingSwitch.isUpgrade
+                ? `Your existing ${currentTier.toUpperCase()} subscription will be updated immediately to ${pendingSwitch.planName} (${billingCycle}). Paddle will credit unused time from your current plan and charge only the prorated difference — you will not be billed twice.`
+                : `Your existing ${currentTier.toUpperCase()} subscription will be switched to ${pendingSwitch.planName} (${billingCycle}). Proration will apply on your next billing cycle — you will not be billed twice.`}
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={isAnyLoading}
+                onClick={() => setPendingSwitch(null)}
+                className="px-4 py-2 rounded-lg text-sm font-medium text-neutral-300 bg-neutral-800 border border-neutral-700 hover:bg-neutral-700 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isAnyLoading}
+                onClick={confirmPlanSwitch}
+                className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 transition-colors flex items-center gap-2"
+              >
+                {isAnyLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                Confirm Switch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

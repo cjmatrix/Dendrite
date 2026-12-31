@@ -1,5 +1,12 @@
+import { CheckoutOrSwitchResult } from "../../common/ports/IBillingProvider";
+
 export interface ICreateCheckoutSessionUseCase {
-  execute(userId: string, email: string, tier: string, billingCycle: "monthly" | "yearly"): Promise<string>;
+  execute(
+    userId: string,
+    email: string,
+    tier: string,
+    billingCycle: "monthly" | "yearly"
+  ): Promise<CheckoutOrSwitchResult>;
 }
 
 export interface ICreatePortalSessionUseCase {

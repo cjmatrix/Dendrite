@@ -295,10 +295,14 @@ container.registerSingleton("IUpdateFeedbackStatusUseCase", UpdateFeedbackStatus
 
 
 import { PaddleService } from "../infrastructure/shared/services/PaddleService";
+import { MongoWebhookEventRepository } from "../infrastructure/billing/repositories/MongoWebhookEventRepository";
+import { MongoCheckoutIdempotencyRepository } from "../infrastructure/billing/repositories/MongoCheckoutIdempotencyRepository";
 import { CreateCheckoutSession } from "../application/billing/use-cases/CreateCheckoutSession";
 import { CreatePortalSession } from "../application/billing/use-cases/CreatePortalSession";
 import { HandleWebhook } from "../application/billing/use-cases/HandleWebhook";
 
+container.registerSingleton("IWebhookEventRepository", MongoWebhookEventRepository);
+container.registerSingleton("ICheckoutIdempotencyRepository", MongoCheckoutIdempotencyRepository);
 container.registerSingleton("IBillingProvider", PaddleService);
 container.registerSingleton("ICreateCheckoutSessionUseCase", CreateCheckoutSession);
 container.registerSingleton("ICreatePortalSessionUseCase", CreatePortalSession);
